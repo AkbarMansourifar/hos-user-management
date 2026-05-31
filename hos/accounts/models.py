@@ -2,6 +2,8 @@ from django.contrib.auth.models import AbstractUser
 from django.db import models
 from django.core.validators import RegexValidator
 from django.utils import timezone
+from django.core.exceptions import ValidationError
+
 
 # ============================================
 # مدل مجموعه (Collection)
@@ -16,6 +18,7 @@ class Collection(models.Model):
     code = models.CharField(max_length=20, unique=True, verbose_name="کد مجموعه")
     description = models.TextField(blank=True, verbose_name="توضیحات")
     created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="تاریخ ویرایش")
     
     class Meta:
         verbose_name = "مجموعه"
@@ -45,12 +48,18 @@ class SubCollection(models.Model):
     )
     description = models.TextField(blank=True, verbose_name="توضیحات")
     created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="تاریخ ویرایش")
     
     class Meta:
         verbose_name = "زیرمجموعه"
         verbose_name_plural = "زیرمجموعه‌ها"
-        unique_together = ['code', 'parent_collection']
         ordering = ['parent_collection', 'name']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['code', 'parent_collection'],
+                name='unique_subcollection_code_per_parent'
+            )
+        ]
     
     def __str__(self):
         return f"{self.parent_collection.name} - {self.name}"
@@ -73,27 +82,106 @@ class Role(models.Model):
         related_name='roles',
         verbose_name="زیرمجموعه مربوطه"
     )
-    level = models.PositiveSmallIntegerField(default=1, verbose_name="سطح دسترسی")
+    level = models.PositiveSmallIntegerField(default=1, verbose_name="سطح دسترسی (عدد کمتر = دسترسی بالاتر)")
     description = models.TextField(blank=True, verbose_name="توضیحات")
     created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="تاریخ ویرایش")
     
     class Meta:
         verbose_name = "نقش"
         verbose_name_plural = "نقش‌ها"
-        unique_together = ['code', 'sub_collection']
         ordering = ['sub_collection', 'level', 'name']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['code', 'sub_collection'],
+                name='unique_role_code_per_subcollection'
+            )
+        ]
     
     def __str__(self):
         return f"{self.sub_collection} - {self.name}"
 
 
 # ============================================
-# مدل کاربر سفارشی
+# مدل سهمیه زیرمجموعه (SubCollectionQuota)
+# ============================================
+
+class SubCollectionQuota(models.Model):
+    """
+    سهمیه هر زیرمجموعه برای سرویس‌های مختلف
+    کاربرانی که به این زیرمجموعه اختصاص می‌یابند، این سهمیه را دریافت می‌کنند
+    
+    نکته مهم: اگر سهمیه یک زیرمجموعه تغییر کند، همه کاربران آن زیرمجموعه
+    به صورت خودکار از سهمیه جدید استفاده می‌کنند (از طریق relation در UserQuotaUsage)
+    """
+    
+    SERVICE_CHOICES = [
+        ('instagram', 'اینستاگرام'),
+        ('telegram', 'تلگرام'),
+    ]
+    
+    ACTION_CHOICES = [
+        ('read_comments', 'خواندن کامنت'),
+        ('read_followers', 'مشاهده فالوور'),
+        ('read_following', 'مشاهده دنبال‌شوندگان'),
+        ('read_messages', 'خواندن پیام گروه'),
+    ]
+    
+    sub_collection = models.ForeignKey(
+        SubCollection,
+        on_delete=models.CASCADE,
+        related_name='quotas',
+        verbose_name="زیرمجموعه"
+    )
+    
+    service = models.CharField(
+        max_length=20,
+        choices=SERVICE_CHOICES,
+        verbose_name="سرویس"
+    )
+    
+    action = models.CharField(
+        max_length=30,
+        choices=ACTION_CHOICES,
+        verbose_name="عملیات"
+    )
+    
+    total_quota = models.PositiveIntegerField(
+        default=0,
+        verbose_name="سقف سهمیه",
+        help_text="0 به معنی نامحدود"
+    )
+    
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="تاریخ ایجاد")
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="تاریخ ویرایش")
+    
+    class Meta:
+        verbose_name = "سهمیه زیرمجموعه"
+        verbose_name_plural = "سهمیه‌های زیرمجموعه‌ها"
+        ordering = ['sub_collection', 'service', 'action']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['sub_collection', 'service', 'action'],
+                name='unique_quota_per_subcollection'
+            )
+        ]
+    
+    def __str__(self):
+        return f"{self.sub_collection.name} - {self.get_service_display()} - {self.get_action_display()}"
+    
+    @property
+    def is_unlimited(self):
+        """آیا سهمیه نامحدود است؟"""
+        return self.total_quota == 0
+
+
+# ============================================
+# مدل کاربر سفارشی (User)
 # ============================================
 
 class User(AbstractUser):
     """
-    مدل کاربر سفارشی
+    مدل کاربر سفارشی با قابلیت تایید توسط ادمین
     """
     
     phone_regex = RegexValidator(
@@ -133,13 +221,21 @@ class User(AbstractUser):
         verbose_name="تاریخ تایید"
     )
     
-    # ========================================
-    # فیلدهای تعیین شده توسط ادمین
-    # ========================================
+    rejected_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name="تاریخ رد"
+    )
     
+    rejection_reason = models.TextField(
+        blank=True,
+        verbose_name="دلیل رد درخواست"
+    )
+    
+    # فیلدهای تعیین شده توسط ادمین
     collection = models.ForeignKey(
         Collection,
-        on_delete=models.PROTECT,  # جلوگیری از حذف مجموعه‌ای که کاربر دارد
+        on_delete=models.PROTECT,
         null=True,
         blank=True,
         related_name='users',
@@ -181,117 +277,187 @@ class User(AbstractUser):
         self.role_id = role_id
         self.is_active = True
         self.approved_at = timezone.now()
+        self.rejected_at = None
+        self.rejection_reason = ""
         self.save()
+        
+        # ایجاد رکوردهای مصرف سهمیه برای کاربر بر اساس سهمیه‌های زیرمجموعه
+        self._create_quota_usages()
+        
         return self
+    
+    def reject(self, reason=""):
+        """
+        رد درخواست کاربر توسط ادمین
+        """
+        self.is_active = False
+        self.approved_at = None
+        self.rejected_at = timezone.now()
+        self.rejection_reason = reason
+        self.collection = None
+        self.sub_collection = None
+        self.role = None
+        self.save()
+        
+        # حذف رکوردهای مصرف سهمیه (اگر وجود داشته)
+        self.quota_usages.all().delete()
+        
+        return self
+    
+    def _create_quota_usages(self):
+        """
+        ایجاد رکوردهای مصرف سهمیه برای کاربر بر اساس سهمیه‌های زیرمجموعه
+        """
+        if self.sub_collection:
+            quotas = SubCollectionQuota.objects.filter(sub_collection=self.sub_collection)
+            for quota in quotas:
+                UserQuotaUsage.objects.get_or_create(
+                    user=self,
+                    sub_collection_quota=quota,
+                    defaults={'used_count': 0}
+                )
+    
+    def update_quota_usages(self):
+        """
+        به‌روزرسانی رکوردهای مصرف سهمیه کاربر (زمانی که زیرمجموعه کاربر تغییر می‌کند)
+        """
+        # حذف سهمیه‌های قبلی
+        self.quota_usages.all().delete()
+        
+        # ایجاد سهمیه‌های جدید بر اساس زیرمجموعه جدید
+        self._create_quota_usages()
     
     def is_request_pending(self):
         """آیا درخواست کاربر هنوز در انتظار تعیین مجموعه و نقش است؟"""
-        return not self.is_active and self.approved_at is None
+        return not self.is_active and self.approved_at is None and self.rejected_at is None
+    
+    def is_rejected(self):
+        """آیا درخواست کاربر رد شده است؟"""
+        return self.rejected_at is not None
     
     def has_organization_info(self):
         """آیا اطلاعات مجموعه، زیرمجموعه و نقش برای کاربر تعیین شده؟"""
         return self.collection is not None and self.sub_collection is not None and self.role is not None
     
+    def get_user_permissions_info(self):
+        """
+        دریافت اطلاعات دسترسی‌های کاربر برای نمایش در فرانت‌اند
+        """
+        from .serializers import UserPermissionsSerializer
+        return UserPermissionsSerializer(self).data
+
 
 # ============================================
-# مدل سهمیه کاربر (User Quota)
+# مدل مصرف سهمیه کاربر (UserQuotaUsage)
 # ============================================
 
-class UserQuota(models.Model):
+class UserQuotaUsage(models.Model):
     """
-    سهمیه هر کاربر برای سرویس‌های مختلف
+    ثبت مصرف سهمیه کاربر
+    این مدل به SubCollectionQuota اشاره می‌کند، بنابراین هر کاربر
+    سهمیه خود را از زیرمجموعه‌ای که در آن قرار دارد ارث‌بری می‌کند
+    
+    اگر total_quota در SubCollectionQuota تغییر کند، کاربر به صورت خودکار
+    از سهمیه جدید استفاده می‌کند (چون اینجا فقط مقدار مصرف شده را نگه می‌داریم)
     """
-    
-    SERVICE_CHOICES = [
-        ('instagram', 'اینستاگرام'),
-        ('telegram', 'تلگرام'),
-    ]
-    
-    ACTION_CHOICES = [
-         # اینستاگرام
-        ('read_comments', 'خواندن کامنت'),
-        ('read_followers', 'مشاهده فالوور'),
-        ('read_following', 'مشاهده دنبال‌شوندگان'),
-          # تلگرام
-        ('read_messages', 'خواندن پیام گروه'),
-    ]
     
     user = models.ForeignKey(
-        User, 
-        on_delete=models.CASCADE, 
-        related_name='quotas',
+        User,
+        on_delete=models.CASCADE,
+        related_name='quota_usages',
         verbose_name="کاربر"
     )
     
-    service = models.CharField(
-        max_length=20, 
-        choices=SERVICE_CHOICES, 
-        verbose_name="سرویس"
+    sub_collection_quota = models.ForeignKey(
+        SubCollectionQuota,
+        on_delete=models.CASCADE,
+        related_name='usages',
+        verbose_name="سهمیه زیرمجموعه"
     )
     
-    action = models.CharField(
-        max_length=30, 
-        choices=ACTION_CHOICES, 
-        verbose_name="عملیات"
-    )
-    
-    # سقف سهمیه (محدودیت)
-    total_quota = models.PositiveIntegerField(
-        default=0, 
-        verbose_name="سقف سهمیه",
-        help_text="0 به معنی نامحدود"
-    )
-    
-    # مقدار استفاده شده
-    used_quota = models.PositiveIntegerField(
-        default=0, 
+    used_count = models.PositiveIntegerField(
+        default=0,
         verbose_name="مقدار استفاده شده"
     )
     
-    # تاریخ تنظیم سهمیه
-    assigned_at = models.DateTimeField(auto_now_add=True, verbose_name="تاریخ تنظیم")
-    
-    # تاریخ انقضا (اختیاری)
-    expires_at = models.DateTimeField(
-        null=True, 
-        blank=True, 
-        verbose_name="تاریخ انقضا"
+    last_used_at = models.DateTimeField(
+        auto_now=True,
+        verbose_name="آخرین زمان استفاده"
     )
     
     class Meta:
-        verbose_name = "سهمیه کاربر"
-        verbose_name_plural = "سهمیه‌های کاربران"
-        unique_together = ['user', 'service', 'action']  # هر کاربر برای هر سرویس و عملیات فقط یک سهمیه دارد
+        verbose_name = "مصرف سهمیه کاربر"
+        verbose_name_plural = "مصرف سهمیه‌های کاربران"
+        ordering = ['-last_used_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'sub_collection_quota'],
+                name='unique_user_quota_usage'
+            )
+        ]
     
     def __str__(self):
-        return f"{self.user.username} - {self.get_service_display()} - {self.get_action_display()}"
+        return f"{self.user.username} - {self.sub_collection_quota}"
+    
+    @property
+    def total_quota(self):
+        """سقف سهمیه از زیرمجموعه گرفته می‌شود"""
+        return self.sub_collection_quota.total_quota
     
     @property
     def remaining_quota(self):
         """مقدار سهمیه باقیمانده"""
         if self.total_quota == 0:
             return "نامحدود"
-        return self.total_quota - self.used_quota
+        remaining = self.total_quota - self.used_count
+        return max(remaining, 0)
     
     @property
     def usage_percentage(self):
         """درصد استفاده شده"""
         if self.total_quota == 0:
+            return None  # برای حالت نامحدود
+        if self.total_quota == 0:
             return 0
-        return int((self.used_quota / self.total_quota) * 100)
+        percentage = (self.used_count / self.total_quota) * 100
+        return min(int(percentage), 100)
+    
+    @property
+    def service(self):
+        return self.sub_collection_quota.service
+    
+    @property
+    def action(self):
+        return self.sub_collection_quota.action
+    
+    @property
+    def service_display(self):
+        return self.sub_collection_quota.get_service_display()
+    
+    @property
+    def action_display(self):
+        return self.sub_collection_quota.get_action_display()
     
     def can_use(self, count=1):
         """آیا می‌تواند تعداد count بار استفاده کند؟"""
         if self.total_quota == 0:
             return True
-        return self.used_quota + count <= self.total_quota
+        return self.used_count + count <= self.total_quota
     
     def use(self, count=1):
         """استفاده از سهمیه"""
         if not self.can_use(count):
-            raise Exception(f"سهمیه {self.get_action_display()} در {self.get_service_display()} تمام شده است")
+            raise ValidationError(
+                f"سهمیه {self.action_display} در {self.service_display} تمام شده است. "
+                f"(مصرف: {self.used_count} از {self.total_quota})"
+            )
         
-        self.used_quota += count
+        self.used_count += count
         self.save()
         return self.remaining_quota
     
+    def reset_usage(self):
+        """بازنشانی مصرف سهمیه (توسط ادمین)"""
+        self.used_count = 0
+        self.save()
+        return self
