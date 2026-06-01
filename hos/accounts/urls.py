@@ -30,43 +30,56 @@ urlpatterns = [
     path('admin/users/assign-role/', views.AssignRoleView.as_view(), name='user-assign-role'),
     path('admin/users/role/', views.UserRoleView.as_view(), name='user-role'),
     path('admin/users/change-password/', views.AdminChangePasswordView.as_view(), name='admin-change-password'),
-    
-    # ============================================
-    # مدیریت سهمیه (فقط ادمین)
-    # ============================================
     path('admin/users/reset-quota/', views.ResetUserQuotaUsageView.as_view(), name='admin-reset-quota'),
-    path('admin/subcollections/<int:pk>/quotas/', views.SubCollectionQuotaListView.as_view(), name='subcollection-quotas'),
-    path('admin/subcollections/quotas/set/', views.SetSubCollectionQuotaView.as_view(), name='set-subcollection-quota'),
     
     # ============================================
     # مدیریت مجموعه‌ها (Collection) - فقط ادمین
     # ============================================
     path('admin/collections/', views.CollectionListView.as_view(), name='collection-list'),
     path('admin/collections/create/', views.CollectionCreateView.as_view(), name='collection-create'),
-    path('admin/collections/<int:pk>/', views.CollectionDetailView.as_view(), name='collection-detail'),
-    path('admin/collections/<int:pk>/update/', views.CollectionUpdateView.as_view(), name='collection-update'),
-    path('admin/collections/<int:pk>/delete/', views.CollectionDeleteView.as_view(), name='collection-delete'),
+    path('admin/collections/<str:code>/', views.CollectionDetailView.as_view(), name='collection-detail'),
+    path('admin/collections/<str:code>/update/', views.CollectionUpdateView.as_view(), name='collection-update'),
+    path('admin/collections/<str:code>/delete/', views.CollectionDeleteView.as_view(), name='collection-delete'),
     
     # ============================================
-    # مدیریت زیرمجموعه‌ها (SubCollection) - فقط ادمین
+    # مدیریت زیرمجموعه‌ها (SubCollection) - ساختار سلسله‌مراتبی
     # ============================================
-    path('admin/subcollections/', views.SubCollectionListView.as_view(), name='subcollection-list'),
-    path('admin/subcollections/create/', views.SubCollectionCreateView.as_view(), name='subcollection-create'),
-    path('admin/subcollections/<int:pk>/', views.SubCollectionDetailView.as_view(), name='subcollection-detail'),
-    path('admin/subcollections/<int:pk>/update/', views.SubCollectionUpdateView.as_view(), name='subcollection-update'),
-    path('admin/subcollections/<int:pk>/delete/', views.SubCollectionDeleteView.as_view(), name='subcollection-delete'),
+    path('admin/collections/<str:collection_code>/subcollections/', 
+         views.SubCollectionListView.as_view(), name='subcollection-list'),
+    path('admin/collections/<str:collection_code>/subcollections/create/', 
+         views.SubCollectionCreateView.as_view(), name='subcollection-create'),
+    path('admin/collections/<str:collection_code>/subcollections/<str:subcollection_code>/', 
+         views.SubCollectionDetailView.as_view(), name='subcollection-detail'),
+    path('admin/collections/<str:collection_code>/subcollections/<str:subcollection_code>/update/', 
+         views.SubCollectionUpdateView.as_view(), name='subcollection-update'),
+    path('admin/collections/<str:collection_code>/subcollections/<str:subcollection_code>/delete/', 
+         views.SubCollectionDeleteView.as_view(), name='subcollection-delete'),
+    
+    # ============================================
+    # مدیریت نقش‌ها (Role) - ساختار سلسله‌مراتبی
+    # ============================================
+    path('admin/collections/<str:collection_code>/subcollections/<str:subcollection_code>/roles/', 
+         views.RoleListView.as_view(), name='role-list'),
+    path('admin/collections/<str:collection_code>/subcollections/<str:subcollection_code>/roles/create/', 
+         views.RoleCreateView.as_view(), name='role-create'),
+    path('admin/collections/<str:collection_code>/subcollections/<str:subcollection_code>/roles/<str:role_code>/', 
+         views.RoleDetailView.as_view(), name='role-detail'),
+    path('admin/collections/<str:collection_code>/subcollections/<str:subcollection_code>/roles/<str:role_code>/update/', 
+         views.RoleUpdateView.as_view(), name='role-update'),
+    path('admin/collections/<str:collection_code>/subcollections/<str:subcollection_code>/roles/<str:role_code>/delete/', 
+         views.RoleDeleteView.as_view(), name='role-delete'),
+    
+    # ============================================
+    # مدیریت سهمیه زیرمجموعه - ساختار سلسله‌مراتبی
+    # ============================================
+    path('admin/collections/<str:collection_code>/subcollections/<str:subcollection_code>/quotas/', 
+         views.SubCollectionQuotaListView.as_view(), name='subcollection-quotas'),
+    path('admin/collections/<str:collection_code>/subcollections/<str:subcollection_code>/quotas/set/', 
+         views.SetSubCollectionQuotaView.as_view(), name='set-subcollection-quota'),
     
     # ============================================
     # اختصاص کاربر به زیرمجموعه (فقط ادمین)
     # ============================================
-    path('admin/subcollections/assign-user/', views.AssignUserToSubCollectionView.as_view(), name='assign-user-to-subcollection'),
-
-    # ============================================
-# مدیریت نقش‌ها (Role) - فقط ادمین
-# ============================================
-    path('admin/roles/', views.RoleListView.as_view(), name='role-list'),
-    path('admin/roles/create/', views.RoleCreateView.as_view(), name='role-create'),
-    path('admin/roles/<int:pk>/', views.RoleDetailView.as_view(), name='role-detail'),
-    path('admin/roles/<int:pk>/update/', views.RoleUpdateView.as_view(), name='role-update'),
-    path('admin/roles/<int:pk>/delete/', views.RoleDeleteView.as_view(), name='role-delete'),
+    path('admin/subcollections/assign-user/', 
+         views.AssignUserToSubCollectionView.as_view(), name='assign-user-to-subcollection'),
 ]

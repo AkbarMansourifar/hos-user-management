@@ -3,7 +3,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.utils import timezone
 from django.core.exceptions import ValidationError as DjangoValidationError
 
-# همه ایمپورت‌ها در بالای فایل (طبق اصول تمیز کدنویسی)
+# همه ایمپورت‌ها در بالای فایل
 from .models import (
     Collection, SubCollection, Role, 
     SubCollectionQuota, User, UserQuotaUsage
@@ -18,23 +18,30 @@ class CollectionSimpleSerializer(serializers.ModelSerializer):
     """سریالایزر ساده برای مجموعه"""
     class Meta:
         model = Collection
-        fields = ('id', 'name', 'code')
+        fields = ('code', 'name')
 
 
 class SubCollectionSimpleSerializer(serializers.ModelSerializer):
     """سریالایزر ساده برای زیرمجموعه"""
+    parent_collection_code = serializers.CharField(source='parent_collection.code', read_only=True)
     parent_collection_name = serializers.CharField(source='parent_collection.name', read_only=True)
     
     class Meta:
         model = SubCollection
-        fields = ('id', 'name', 'code', 'parent_collection', 'parent_collection_name')
+        fields = ('code', 'name', 'parent_collection', 'parent_collection_code', 'parent_collection_name')
 
 
 class RoleSimpleSerializer(serializers.ModelSerializer):
     """سریالایزر ساده برای نقش"""
+    sub_collection_code = serializers.CharField(source='sub_collection.code', read_only=True)
+    sub_collection_name = serializers.CharField(source='sub_collection.name', read_only=True)
+    collection_code = serializers.CharField(source='sub_collection.parent_collection.code', read_only=True)
+    collection_name = serializers.CharField(source='sub_collection.parent_collection.name', read_only=True)
+    
     class Meta:
         model = Role
-        fields = ('id', 'name', 'code', 'level')
+        fields = ('code', 'name', 'level', 'sub_collection', 'sub_collection_code', 'sub_collection_name', 
+                  'collection_code', 'collection_name')
 
 
 class UserSimpleSerializer(serializers.ModelSerializer):
@@ -92,13 +99,16 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
 class UserListSerializer(serializers.ModelSerializer):
     """
     سریالایزر برای نمایش اطلاعات کاربران (برای ادمین)
-    حالا با فیلدهای سازمانی کامل
     """
     status = serializers.SerializerMethodField()
+    collection_code = serializers.CharField(source='collection.code', read_only=True)
     collection_name = serializers.CharField(source='collection.name', read_only=True)
+    sub_collection_code = serializers.CharField(source='sub_collection.code', read_only=True)
     sub_collection_name = serializers.CharField(source='sub_collection.name', read_only=True)
+    role_code = serializers.CharField(source='role.code', read_only=True)
     role_name = serializers.CharField(source='role.name', read_only=True)
     rejection_reason = serializers.CharField(read_only=True)
+    access_level_display = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -106,9 +116,10 @@ class UserListSerializer(serializers.ModelSerializer):
             'id', 'username', 'phone', 'email',
             'is_active', 'requested_at', 'approved_at', 'rejected_at', 'rejection_reason',
             'date_joined', 'status',
-            'collection', 'collection_name',
-            'sub_collection', 'sub_collection_name',
-            'role', 'role_name'
+            'collection', 'collection_code', 'collection_name',
+            'sub_collection', 'sub_collection_code', 'sub_collection_name',
+            'role', 'role_code', 'role_name',
+            'access_level', 'access_level_display'
         )
 
     def get_status(self, obj):
@@ -120,6 +131,9 @@ class UserListSerializer(serializers.ModelSerializer):
             return "در انتظار تایید"
         else:
             return "نامشخص"
+    
+    def get_access_level_display(self, obj):
+        return dict(User.ACCESS_LEVEL_CHOICES).get(obj.access_level, "نامشخص")
 
 
 class PendingUserSerializer(serializers.ModelSerializer):
@@ -133,13 +147,13 @@ class PendingUserSerializer(serializers.ModelSerializer):
 
 class UserApproveWithRoleSerializer(serializers.Serializer):
     """
-    تایید کاربر توسط ادمین با تعیین مجموعه، زیرمجموعه و نقش
-    (سهمیه به صورت خودکار از زیرمجموعه گرفته می‌شود)
+    تایید کاربر توسط ادمین با تعیین مجموعه (با کد)، زیرمجموعه، نقش و سطح دسترسی
     """
     user_id = serializers.IntegerField()
-    collection_id = serializers.IntegerField()
+    collection_code = serializers.CharField()  # تغییر: استفاده از code به جای id
     sub_collection_id = serializers.IntegerField()
     role_id = serializers.IntegerField()
+    access_level = serializers.IntegerField(min_value=1, max_value=5, default=1)
     is_approved = serializers.BooleanField(default=True)
     
     def validate_user_id(self, value):
@@ -154,11 +168,11 @@ class UserApproveWithRoleSerializer(serializers.Serializer):
         except User.DoesNotExist:
             raise serializers.ValidationError("کاربری با این شناسه وجود ندارد")
     
-    def validate_collection_id(self, value):
+    def validate_collection_code(self, value):
         try:
-            return Collection.objects.get(id=value)
+            return Collection.objects.get(code=value)
         except Collection.DoesNotExist:
-            raise serializers.ValidationError("مجموعه‌ای با این شناسه وجود ندارد")
+            raise serializers.ValidationError("مجموعه‌ای با این کد وجود ندارد")
     
     def validate_sub_collection_id(self, value):
         try:
@@ -173,27 +187,32 @@ class UserApproveWithRoleSerializer(serializers.Serializer):
             raise serializers.ValidationError("نقشی با این شناسه وجود ندارد")
     
     def validate(self, data):
+        collection = data['collection_code']
+        sub_collection = data['sub_collection_id']
+        role = data['role_id']
+        
         # بررسی تعلق زیرمجموعه به مجموعه
-        if data['sub_collection_id'].parent_collection != data['collection_id']:
+        if sub_collection.parent_collection != collection:
             raise serializers.ValidationError(
-                "زیرمجموعه انتخاب شده به مجموعه مادر مشخص شده تعلق ندارد"
+                f"زیرمجموعه '{sub_collection.name}' به مجموعه '{collection.name}' تعلق ندارد"
             )
         
         # بررسی تعلق نقش به زیرمجموعه
-        if data['role_id'].sub_collection != data['sub_collection_id']:
+        if role.sub_collection != sub_collection:
             raise serializers.ValidationError(
-                "نقش انتخاب شده به زیرمجموعه مشخص شده تعلق ندارد"
+                f"نقش '{role.name}' به زیرمجموعه '{sub_collection.name}' تعلق ندارد"
             )
         
         return data
     
     def save(self):
         user = self.user
-        collection = self.validated_data['collection_id']
+        collection = self.validated_data['collection_code']
         sub_collection = self.validated_data['sub_collection_id']
         role = self.validated_data['role_id']
+        access_level = self.validated_data.get('access_level', 1)
         
-        user.approve(collection.id, sub_collection.id, role.id)
+        user.approve(collection.code, sub_collection.id, role.id, access_level)
         
         return user
 
@@ -226,13 +245,13 @@ class RejectUserSerializer(serializers.Serializer):
 
 class AssignRoleSerializer(serializers.Serializer):
     """
-    تغییر مجموعه، زیرمجموعه و نقش کاربر توسط ادمین
-    (سهمیه کاربر به صورت خودکار بر اساس زیرمجموعه جدید به‌روز می‌شود)
+    تغییر مجموعه، زیرمجموعه، نقش و سطح دسترسی کاربر توسط ادمین
     """
     user_id = serializers.IntegerField()
-    collection_id = serializers.IntegerField(required=False, allow_null=True)
+    collection_code = serializers.CharField(required=False, allow_null=True, allow_blank=True)
     sub_collection_id = serializers.IntegerField(required=False, allow_null=True)
     role_id = serializers.IntegerField(required=False, allow_null=True)
+    access_level = serializers.IntegerField(min_value=1, max_value=5, required=False)
     
     def validate_user_id(self, value):
         try:
@@ -241,12 +260,12 @@ class AssignRoleSerializer(serializers.Serializer):
         except User.DoesNotExist:
             raise serializers.ValidationError("کاربری با این شناسه وجود ندارد")
     
-    def validate_collection_id(self, value):
+    def validate_collection_code(self, value):
         if value:
             try:
-                return Collection.objects.get(id=value)
+                return Collection.objects.get(code=value)
             except Collection.DoesNotExist:
-                raise serializers.ValidationError("مجموعه‌ای با این شناسه وجود ندارد")
+                raise serializers.ValidationError("مجموعه‌ای با این کد وجود ندارد")
         return None
     
     def validate_sub_collection_id(self, value):
@@ -267,15 +286,19 @@ class AssignRoleSerializer(serializers.Serializer):
     
     def validate(self, data):
         # اگر زیرمجموعه ارسال شده، بررسی کن به مجموعه مرتبط باشد
-        if data.get('sub_collection_id') and data.get('collection_id'):
-            if data['sub_collection_id'].parent_collection != data['collection_id']:
+        if data.get('sub_collection_id') and data.get('collection_code'):
+            sub_collection = data['sub_collection_id']
+            collection = data['collection_code']
+            if sub_collection.parent_collection != collection:
                 raise serializers.ValidationError(
                     "زیرمجموعه انتخاب شده به مجموعه مادر مشخص شده تعلق ندارد"
                 )
         
         # اگر نقش ارسال شده، بررسی کن به زیرمجموعه مرتبط باشد
         if data.get('role_id') and data.get('sub_collection_id'):
-            if data['role_id'].sub_collection != data['sub_collection_id']:
+            role = data['role_id']
+            sub_collection = data['sub_collection_id']
+            if role.sub_collection != sub_collection:
                 raise serializers.ValidationError(
                     "نقش انتخاب شده به زیرمجموعه مشخص شده تعلق ندارد"
                 )
@@ -286,18 +309,20 @@ class AssignRoleSerializer(serializers.Serializer):
         user = self.target_user
         old_sub_collection = user.sub_collection
         
-        if 'collection_id' in self.validated_data:
-            user.collection = self.validated_data['collection_id']
+        if 'collection_code' in self.validated_data and self.validated_data['collection_code']:
+            user.collection = self.validated_data['collection_code']
         
-        if 'sub_collection_id' in self.validated_data:
+        if 'sub_collection_id' in self.validated_data and self.validated_data['sub_collection_id']:
             user.sub_collection = self.validated_data['sub_collection_id']
         
-        if 'role_id' in self.validated_data:
+        if 'role_id' in self.validated_data and self.validated_data['role_id']:
             user.role = self.validated_data['role_id']
+        
+        if 'access_level' in self.validated_data:
+            user.access_level = self.validated_data['access_level']
         
         user.save()
         
-        # اگر زیرمجموعه تغییر کرده، سهمیه کاربر را به‌روز کن
         if old_sub_collection != user.sub_collection:
             user.update_quota_usages()
         
@@ -322,24 +347,29 @@ class UserPermissionsSerializer(serializers.ModelSerializer):
     """
     سریالایزر برای برگرداندن دسترسی‌های کاربر هنگام لاگین
     """
-    collection_name = serializers.CharField(source='collection.name', read_only=True)
     collection_code = serializers.CharField(source='collection.code', read_only=True)
-    sub_collection_name = serializers.CharField(source='sub_collection.name', read_only=True)
+    collection_name = serializers.CharField(source='collection.name', read_only=True)
     sub_collection_code = serializers.CharField(source='sub_collection.code', read_only=True)
-    role_name = serializers.CharField(source='role.name', read_only=True)
+    sub_collection_name = serializers.CharField(source='sub_collection.name', read_only=True)
     role_code = serializers.CharField(source='role.code', read_only=True)
+    role_name = serializers.CharField(source='role.name', read_only=True)
     role_level = serializers.IntegerField(source='role.level', read_only=True)
+    access_level_display = serializers.SerializerMethodField()
     quotas = serializers.SerializerMethodField()
     
     class Meta:
         model = User
         fields = (
             'id', 'username', 'phone', 'email',
-            'collection_name', 'collection_code',
-            'sub_collection_name', 'sub_collection_code',
-            'role_name', 'role_code', 'role_level',
+            'collection_code', 'collection_name',
+            'sub_collection_code', 'sub_collection_name',
+            'role_code', 'role_name', 'role_level',
+            'access_level', 'access_level_display',
             'quotas'
         )
+    
+    def get_access_level_display(self, obj):
+        return dict(User.ACCESS_LEVEL_CHOICES).get(obj.access_level, "نامشخص")
     
     def get_quotas(self, obj):
         usages = UserQuotaUsage.objects.filter(user=obj).select_related('sub_collection_quota')
@@ -440,17 +470,26 @@ class SetSubCollectionQuotaSerializer(serializers.Serializer):
     """
     سریالایزر برای تنظیم سهمیه زیرمجموعه توسط ادمین
     """
-    sub_collection_id = serializers.IntegerField()
+    collection_code = serializers.CharField()  # تغییر: استفاده از code
+    sub_collection_code = serializers.CharField()
     service = serializers.ChoiceField(choices=SubCollectionQuota.SERVICE_CHOICES)
     action = serializers.ChoiceField(choices=SubCollectionQuota.ACTION_CHOICES)
     total_quota = serializers.IntegerField(min_value=0, default=0)
     
-    def validate_sub_collection_id(self, value):
+    def validate_collection_code(self, value):
         try:
-            self.sub_collection = SubCollection.objects.get(id=value)
+            self.collection = Collection.objects.get(code=value)
+            return value
+        except Collection.DoesNotExist:
+            raise serializers.ValidationError("مجموعه‌ای با این کد وجود ندارد")
+    
+    def validate_sub_collection_code(self, value):
+        try:
+            sub_collection = SubCollection.objects.get(code=value, parent_collection=self.collection)
+            self.sub_collection = sub_collection
             return value
         except SubCollection.DoesNotExist:
-            raise serializers.ValidationError("زیرمجموعه‌ای با این شناسه وجود ندارد")
+            raise serializers.ValidationError("زیرمجموعه‌ای با این کد در این مجموعه وجود ندارد")
     
     def save(self):
         quota, created = SubCollectionQuota.objects.update_or_create(
@@ -466,7 +505,6 @@ class SetSubCollectionQuotaSerializer(serializers.Serializer):
         return quota, created
     
     def _update_users_quotas(self):
-        """به‌روزرسانی رکوردهای مصرف برای کاربرانی که در این زیرمجموعه هستند"""
         users = User.objects.filter(sub_collection=self.sub_collection, is_active=True)
         for user in users:
             user.update_quota_usages()
@@ -480,20 +518,17 @@ class UserQuotaUsageSerializer(serializers.ModelSerializer):
     """
     سریالایزر برای نمایش مصرف سهمیه کاربر
     """
-    service = serializers.CharField(source='service', read_only=True)
-    service_display = serializers.CharField(source='service_display', read_only=True)
-    action = serializers.CharField(source='action', read_only=True)
-    action_display = serializers.CharField(source='action_display', read_only=True)
-    total_quota = serializers.IntegerField(source='total_quota', read_only=True)
+    service_display = serializers.CharField(read_only=True)
+    action_display = serializers.CharField(read_only=True)
     remaining = serializers.SerializerMethodField()
-    usage_percentage = serializers.IntegerField(source='usage_percentage', read_only=True)
     
     class Meta:
         model = UserQuotaUsage
         fields = (
-            'id', 'service', 'service_display', 'action', 'action_display',
-            'total_quota', 'used_count', 'remaining', 'usage_percentage',
-            'last_used_at'
+            'id', 'service', 'service_display', 
+            'action', 'action_display',
+            'total_quota', 'used_count', 'remaining', 
+            'usage_percentage', 'last_used_at'
         )
     
     def get_remaining(self, obj):
@@ -522,9 +557,9 @@ class CollectionSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Collection
-        fields = ('id', 'name', 'code', 'description', 'created_at', 'updated_at',
+        fields = ('code', 'name', 'description', 'created_at', 'updated_at',
                   'subcollections_count', 'users_count')
-        read_only_fields = ('id', 'created_at', 'updated_at')
+        read_only_fields = ('created_at', 'updated_at')
     
     def get_subcollections_count(self, obj):
         return obj.subcollections.count()
@@ -539,15 +574,7 @@ class CollectionCreateUpdateSerializer(serializers.ModelSerializer):
     """
     class Meta:
         model = Collection
-        fields = ('name', 'code', 'description')
-    
-    def validate_name(self, value):
-        instance = getattr(self, 'instance', None)
-        if instance and instance.name == value:
-            return value
-        if Collection.objects.filter(name=value).exists():
-            raise serializers.ValidationError("مجموعه‌ای با این نام قبلاً ثبت شده است")
-        return value
+        fields = ('code', 'name', 'description')
     
     def validate_code(self, value):
         instance = getattr(self, 'instance', None)
@@ -555,6 +582,14 @@ class CollectionCreateUpdateSerializer(serializers.ModelSerializer):
             return value
         if Collection.objects.filter(code=value).exists():
             raise serializers.ValidationError("مجموعه‌ای با این کد قبلاً ثبت شده است")
+        return value
+    
+    def validate_name(self, value):
+        instance = getattr(self, 'instance', None)
+        if instance and instance.name == value:
+            return value
+        if Collection.objects.filter(name=value).exists():
+            raise serializers.ValidationError("مجموعه‌ای با این نام قبلاً ثبت شده است")
         return value
 
 
@@ -567,7 +602,7 @@ class CollectionDetailSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Collection
-        fields = ('id', 'name', 'code', 'description', 'created_at', 'updated_at',
+        fields = ('code', 'name', 'description', 'created_at', 'updated_at',
                   'subcollections', 'users')
 
 
@@ -579,18 +614,18 @@ class SubCollectionSerializer(serializers.ModelSerializer):
     """
     سریالایزر برای نمایش زیرمجموعه
     """
-    parent_collection_name = serializers.CharField(source='parent_collection.name', read_only=True)
     parent_collection_code = serializers.CharField(source='parent_collection.code', read_only=True)
+    parent_collection_name = serializers.CharField(source='parent_collection.name', read_only=True)
     roles_count = serializers.SerializerMethodField()
     users_count = serializers.SerializerMethodField()
     quotas = SubCollectionQuotaSerializer(many=True, read_only=True)
     
     class Meta:
         model = SubCollection
-        fields = ('id', 'name', 'code', 'parent_collection', 'parent_collection_name',
-                  'parent_collection_code', 'description', 'created_at', 'updated_at',
+        fields = ('code', 'name', 'parent_collection', 'parent_collection_code',
+                  'parent_collection_name', 'description', 'created_at', 'updated_at',
                   'roles_count', 'users_count', 'quotas')
-        read_only_fields = ('id', 'created_at', 'updated_at')
+        read_only_fields = ('created_at', 'updated_at')
     
     def get_roles_count(self, obj):
         return obj.roles.count()
@@ -603,15 +638,24 @@ class SubCollectionCreateUpdateSerializer(serializers.ModelSerializer):
     """
     سریالایزر برای ایجاد و ویرایش زیرمجموعه
     """
+    parent_collection_code = serializers.CharField(write_only=True)
+    
     class Meta:
         model = SubCollection
-        fields = ('name', 'code', 'parent_collection', 'description')
+        fields = ('code', 'name', 'parent_collection_code', 'description')
+    
+    def validate_parent_collection_code(self, value):
+        try:
+            self.parent_collection = Collection.objects.get(code=value)
+            return value
+        except Collection.DoesNotExist:
+            raise serializers.ValidationError("مجموعه‌ای با این کد وجود ندارد")
     
     def validate(self, data):
         instance = getattr(self, 'instance', None)
         queryset = SubCollection.objects.filter(
             code=data['code'],
-            parent_collection=data['parent_collection']
+            parent_collection=self.parent_collection
         )
         
         if instance:
@@ -623,52 +667,56 @@ class SubCollectionCreateUpdateSerializer(serializers.ModelSerializer):
             )
         return data
     
+    def validate_code(self, value):
+        if len(value) < 2:
+            raise serializers.ValidationError("کد زیرمجموعه باید حداقل ۲ کاراکتر باشد")
+        return value
+    
     def validate_name(self, value):
         if len(value) < 3:
             raise serializers.ValidationError("نام زیرمجموعه باید حداقل ۳ کاراکتر باشد")
         return value
     
-    def validate_code(self, value):
-        if len(value) < 2:
-            raise serializers.ValidationError("کد زیرمجموعه باید حداقل ۲ کاراکتر باشد")
-        return value
+    def create(self, validated_data):
+        validated_data.pop('parent_collection_code')
+        validated_data['parent_collection'] = self.parent_collection
+        return super().create(validated_data)
+    
+    def update(self, instance, validated_data):
+        validated_data.pop('parent_collection_code', None)
+        return super().update(instance, validated_data)
 
 
 class SubCollectionDetailSerializer(serializers.ModelSerializer):
     """
-    سریالایزر برای جزئیات کامل یک زیرمجموعه (با نقش‌ها، کاربران و سهمیه‌ها)
+    سریالایزر برای جزئیات کامل یک زیرمجموعه
     """
-    parent_collection_name = serializers.CharField(source='parent_collection.name', read_only=True)
     parent_collection_code = serializers.CharField(source='parent_collection.code', read_only=True)
+    parent_collection_name = serializers.CharField(source='parent_collection.name', read_only=True)
     roles = RoleSimpleSerializer(many=True, read_only=True)
     users = UserSimpleSerializer(many=True, read_only=True)
     quotas = SubCollectionQuotaSerializer(many=True, read_only=True)
     
     class Meta:
         model = SubCollection
-        fields = ('id', 'name', 'code', 'parent_collection', 'parent_collection_name',
-                  'parent_collection_code', 'description', 'created_at', 'updated_at',
+        fields = ('code', 'name', 'parent_collection', 'parent_collection_code',
+                  'parent_collection_name', 'description', 'created_at', 'updated_at',
                   'roles', 'users', 'quotas')
 
 
 # ============================================
-# سریالایزر اختصاص کاربر به زیرمجموعه (بدون سهمیه - سهمیه از زیرمجموعه گرفته می‌شود)
+# سریالایزر اختصاص کاربر به زیرمجموعه
 # ============================================
 
 class AssignUserToSubCollectionSerializer(serializers.Serializer):
     """
-    اختصاص کاربر به زیرمجموعه با تعیین مجموعه، زیرمجموعه و نقش
-    
-    ورودی:
-    - user_id: شناسه کاربر
-    - collection_id: شناسه مجموعه
-    - sub_collection_id: شناسه زیرمجموعه
-    - role_id: شناسه نقش
+    اختصاص کاربر به زیرمجموعه با تعیین مجموعه، زیرمجموعه، نقش و سطح دسترسی
     """
     user_id = serializers.IntegerField()
-    collection_id = serializers.IntegerField()  # اضافه شد
-    sub_collection_id = serializers.IntegerField()
-    role_id = serializers.IntegerField()
+    collection_code = serializers.CharField()
+    sub_collection_code = serializers.CharField()
+    role_code = serializers.CharField()
+    access_level = serializers.IntegerField(min_value=1, max_value=5, default=1)
     
     def validate_user_id(self, value):
         try:
@@ -682,73 +730,45 @@ class AssignUserToSubCollectionSerializer(serializers.Serializer):
         except User.DoesNotExist:
             raise serializers.ValidationError("کاربری با این شناسه وجود ندارد")
     
-    def validate_collection_id(self, value):
+    def validate_collection_code(self, value):
         try:
-            collection = Collection.objects.get(id=value)
+            collection = Collection.objects.get(code=value)
             self.collection = collection
             return value
         except Collection.DoesNotExist:
-            raise serializers.ValidationError("مجموعه‌ای با این شناسه وجود ندارد")
+            raise serializers.ValidationError("مجموعه‌ای با این کد وجود ندارد")
     
-    def validate_sub_collection_id(self, value):
+    def validate_sub_collection_code(self, value):
         try:
-            sub_collection = SubCollection.objects.get(id=value)
+            sub_collection = SubCollection.objects.get(code=value, parent_collection=self.collection)
             self.sub_collection = sub_collection
             return value
         except SubCollection.DoesNotExist:
-            raise serializers.ValidationError("زیرمجموعه‌ای با این شناسه وجود ندارد")
+            raise serializers.ValidationError("زیرمجموعه‌ای با این کد در این مجموعه وجود ندارد")
     
-    def validate_role_id(self, value):
+    def validate_role_code(self, value):
         try:
-            role = Role.objects.get(id=value)
+            role = Role.objects.get(code=value, sub_collection=self.sub_collection)
             self.role = role
             return value
         except Role.DoesNotExist:
-            raise serializers.ValidationError("نقشی با این شناسه وجود ندارد")
-    
-    def validate(self, data):
-        """
-        اعتبارسنجی سلسله‌مراتبی:
-        1. زیرمجموعه باید به مجموعه انتخاب شده تعلق داشته باشد
-        2. نقش باید به زیرمجموعه انتخاب شده تعلق داشته باشد
-        """
-        collection = self.collection
-        sub_collection = self.sub_collection
-        role = self.role
-        
-        # بررسی تعلق زیرمجموعه به مجموعه
-        if sub_collection.parent_collection != collection:
-            raise serializers.ValidationError(
-                f"زیرمجموعه '{sub_collection.name}' به مجموعه '{collection.name}' تعلق ندارد. "
-                f"این زیرمجموعه متعلق به مجموعه '{sub_collection.parent_collection.name}' است."
-            )
-        
-        # بررسی تعلق نقش به زیرمجموعه
-        if role.sub_collection != sub_collection:
-            raise serializers.ValidationError(
-                f"نقش '{role.name}' به زیرمجموعه '{sub_collection.name}' تعلق ندارد. "
-                f"این نقش متعلق به زیرمجموعه '{role.sub_collection.name}' است."
-            )
-        
-        return data
+            raise serializers.ValidationError("نقشی با این کد در این زیرمجموعه وجود ندارد")
     
     def save(self):
         user = self.user
         
-        # اختصاص اطلاعات به کاربر
         user.collection = self.collection
         user.sub_collection = self.sub_collection
         user.role = self.role
+        user.access_level = self.validated_data.get('access_level', 1)
         user.is_active = True
         user.approved_at = timezone.now()
         user.rejected_at = None
         user.rejection_reason = ""
         user.save()
         
-        # حذف سهمیه‌های قبلی (اگر وجود داشته)
         UserQuotaUsage.objects.filter(user=user).delete()
         
-        # ایجاد رکوردهای مصرف سهمیه برای کاربر بر اساس سهمیه‌های زیرمجموعه
         created_quotas = []
         quotas = SubCollectionQuota.objects.filter(sub_collection=self.sub_collection)
         
@@ -767,6 +787,7 @@ class AssignUserToSubCollectionSerializer(serializers.Serializer):
         return user, created_quotas
 
 
+# ============================================
 # سریالایزرهای نقش (Role) - کامل
 # ============================================
 
@@ -774,15 +795,33 @@ class RoleCreateUpdateSerializer(serializers.ModelSerializer):
     """
     سریالایزر برای ایجاد و ویرایش نقش
     """
+    collection_code = serializers.CharField(write_only=True)
+    sub_collection_code = serializers.CharField(write_only=True)
+    
     class Meta:
         model = Role
-        fields = ('name', 'code', 'sub_collection', 'level', 'description')
+        fields = ('code', 'name', 'collection_code', 'sub_collection_code', 'level', 'description')
+    
+    def validate_collection_code(self, value):
+        try:
+            self.collection = Collection.objects.get(code=value)
+            return value
+        except Collection.DoesNotExist:
+            raise serializers.ValidationError("مجموعه‌ای با این کد وجود ندارد")
+    
+    def validate_sub_collection_code(self, value):
+        try:
+            self.sub_collection_obj = SubCollection.objects.get(code=value, parent_collection=self.collection)
+            return value
+        except SubCollection.DoesNotExist:
+            raise serializers.ValidationError("زیرمجموعه‌ای با این کد در این مجموعه وجود ندارد")
     
     def validate(self, data):
+        # بررسی عدم تکراری بودن کد نقش در زیرمجموعه
         instance = getattr(self, 'instance', None)
         queryset = Role.objects.filter(
             code=data['code'],
-            sub_collection=data['sub_collection']
+            sub_collection=self.sub_collection_obj
         )
         
         if instance:
@@ -792,38 +831,52 @@ class RoleCreateUpdateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"code": "این کد قبلاً برای نقشی در این زیرمجموعه ثبت شده است"}
             )
+        
         return data
-    
-    def validate_name(self, value):
-        if len(value) < 3:
-            raise serializers.ValidationError("نام نقش باید حداقل ۳ کاراکتر باشد")
-        return value
     
     def validate_code(self, value):
         if len(value) < 2:
             raise serializers.ValidationError("کد نقش باید حداقل ۲ کاراکتر باشد")
         return value
     
+    def validate_name(self, value):
+        if len(value) < 3:
+            raise serializers.ValidationError("نام نقش باید حداقل ۳ کاراکتر باشد")
+        return value
+    
     def validate_level(self, value):
         if value < 1:
             raise serializers.ValidationError("سطح دسترسی باید حداقل ۱ باشد")
         return value
+    
+    def create(self, validated_data):
+        validated_data.pop('collection_code')
+        validated_data.pop('sub_collection_code')
+        validated_data['sub_collection'] = self.sub_collection_obj
+        return super().create(validated_data)
+    
+    def update(self, instance, validated_data):
+        validated_data.pop('collection_code', None)
+        validated_data.pop('sub_collection_code', None)
+        return super().update(instance, validated_data)
 
 
 class RoleDetailSerializer(serializers.ModelSerializer):
     """
-    سریالایزر برای جزئیات کامل یک نقش (با کاربران)
+    سریالایزر برای جزئیات کامل یک نقش
     """
-    sub_collection_name = serializers.CharField(source='sub_collection.name', read_only=True)
     sub_collection_code = serializers.CharField(source='sub_collection.code', read_only=True)
+    sub_collection_name = serializers.CharField(source='sub_collection.name', read_only=True)
+    collection_code = serializers.CharField(source='sub_collection.parent_collection.code', read_only=True)
+    collection_name = serializers.CharField(source='sub_collection.parent_collection.name', read_only=True)
     users = UserSimpleSerializer(many=True, read_only=True)
     users_count = serializers.SerializerMethodField()
     
     class Meta:
         model = Role
-        fields = ('id', 'name', 'code', 'sub_collection', 'sub_collection_name',
-                  'sub_collection_code', 'level', 'description', 'created_at', 
-                  'updated_at', 'users', 'users_count')
+        fields = ('code', 'name', 'sub_collection', 'sub_collection_code', 'sub_collection_name',
+                  'collection_code', 'collection_name',
+                  'level', 'description', 'created_at', 'updated_at', 'users', 'users_count')
     
     def get_users_count(self, obj):
         return obj.users.count()

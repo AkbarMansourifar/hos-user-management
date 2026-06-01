@@ -4,6 +4,8 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 from django.contrib.auth import authenticate
 from django.shortcuts import get_object_or_404
+from django.http import Http404
+from rest_framework.exceptions import PermissionDenied
 
 # همه ایمپورت‌ها در بالای فایل
 from .models import (
@@ -22,14 +24,6 @@ class RegisterView(generics.CreateAPIView):
     ثبت‌نام کاربر جدید
     
     POST /api/register/
-    
-    Body:
-    {
-        "username": "alireza",
-        "phone": "09123456789",
-        "email": "alireza@example.com",
-        "password": "StrongPass@123"
-    }
     """
     serializer_class = UserRegistrationSerializer
     permission_classes = [permissions.AllowAny]
@@ -57,29 +51,6 @@ class LoginView(APIView):
     ورود کاربر و دریافت توکن JWT به همراه اطلاعات دسترسی‌ها
     
     POST /api/login/
-    
-    Body:
-    {
-        "username": "alireza",
-        "password": "StrongPass@123"
-    }
-    
-    Response:
-    {
-        "refresh": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9...",
-        "access": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9...",
-        "user": {
-            "id": 1,
-            "username": "alireza",
-            "phone": "09123456789",
-            "email": "alireza@example.com",
-            "collection_name": "فنی و مهندسی",
-            "sub_collection_name": "توسعه نرم‌افزار",
-            "role_name": "توسعه‌دهنده ارشد",
-            "role_level": 1,
-            "quotas": [...]
-        }
-    }
     """
     permission_classes = [permissions.AllowAny]
     
@@ -114,7 +85,6 @@ class LoginView(APIView):
         if user is not None:
             refresh = RefreshToken.for_user(user)
             
-            # اضافه کردن اطلاعات دسترسی‌های کاربر
             permissions_serializer = UserPermissionsSerializer(user)
             
             return Response({
@@ -133,22 +103,14 @@ class LoginView(APIView):
 # ============================================
 
 class UserListView(generics.ListAPIView):
-    """
-    نمایش لیست تمام کاربران (فقط ادمین)
-    
-    GET /api/users/
-    """
+    """لیست تمام کاربران (فقط ادمین)"""
     queryset = User.objects.all().order_by('-requested_at')
     serializer_class = UserListSerializer
     permission_classes = [permissions.IsAdminUser]
 
 
 class PendingUserListView(generics.ListAPIView):
-    """
-    نمایش لیست کاربرانی که در انتظار تایید هستند (فقط ادمین)
-    
-    GET /api/users/pending/
-    """
+    """لیست کاربران در انتظار تایید (فقط ادمین)"""
     serializer_class = PendingUserSerializer
     permission_classes = [permissions.IsAdminUser]
     
@@ -158,17 +120,17 @@ class PendingUserListView(generics.ListAPIView):
 
 class UserApproveWithRoleView(APIView):
     """
-    تایید کاربر توسط ادمین با تعیین مجموعه، زیرمجموعه و نقش
-    (سهمیه به صورت خودکار از زیرمجموعه گرفته می‌شود)
+    تایید کاربر توسط ادمین با تعیین مجموعه (با کد)، زیرمجموعه، نقش و سطح دسترسی
     
-    POST /api/users/approve-with-role/
+    POST /api/admin/users/approve-with-role/
     
     Body:
     {
         "user_id": 1,
-        "collection_id": 1,
+        "collection_code": "FANNY",
         "sub_collection_id": 1,
         "role_id": 1,
+        "access_level": 3,
         "is_approved": true
     }
     """
@@ -186,9 +148,14 @@ class UserApproveWithRoleView(APIView):
                     "id": user.id,
                     "username": user.username,
                     "is_active": user.is_active,
-                    "collection": user.collection.name if user.collection else None,
-                    "sub_collection": user.sub_collection.name if user.sub_collection else None,
-                    "role": user.role.name if user.role else None,
+                    "collection_code": user.collection.code if user.collection else None,
+                    "collection_name": user.collection.name if user.collection else None,
+                    "sub_collection_code": user.sub_collection.code if user.sub_collection else None,
+                    "sub_collection_name": user.sub_collection.name if user.sub_collection else None,
+                    "role_code": user.role.code if user.role else None,
+                    "role_name": user.role.name if user.role else None,
+                    "access_level": user.access_level,
+                    "access_level_display": dict(User.ACCESS_LEVEL_CHOICES).get(user.access_level, "نامشخص")
                 }
             }, status=status.HTTP_200_OK)
         
@@ -199,13 +166,7 @@ class RejectUserView(APIView):
     """
     رد درخواست کاربر توسط ادمین
     
-    POST /api/users/reject/
-    
-    Body:
-    {
-        "user_id": 1,
-        "reason": "مدارک ناقص است"
-    }
+    POST /api/admin/users/reject/
     """
     permission_classes = [permissions.IsAdminUser]
     
@@ -230,16 +191,17 @@ class RejectUserView(APIView):
 
 class AssignRoleView(APIView):
     """
-    تغییر مجموعه، زیرمجموعه و نقش کاربر توسط ادمین
+    تغییر مجموعه، زیرمجموعه، نقش و سطح دسترسی کاربر توسط ادمین
     
-    POST /api/users/assign-role/
+    POST /api/admin/users/assign-role/
     
     Body:
     {
         "user_id": 1,
-        "collection_id": 1,
+        "collection_code": "FANNY",
         "sub_collection_id": 1,
-        "role_id": 1
+        "role_id": 1,
+        "access_level": 4
     }
     """
     permission_classes = [permissions.IsAdminUser]
@@ -254,9 +216,14 @@ class AssignRoleView(APIView):
                 "user": {
                     "id": user.id,
                     "username": user.username,
-                    "collection": user.collection.name if user.collection else None,
-                    "sub_collection": user.sub_collection.name if user.sub_collection else None,
-                    "role": user.role.name if user.role else None,
+                    "collection_code": user.collection.code if user.collection else None,
+                    "collection_name": user.collection.name if user.collection else None,
+                    "sub_collection_code": user.sub_collection.code if user.sub_collection else None,
+                    "sub_collection_name": user.sub_collection.name if user.sub_collection else None,
+                    "role_code": user.role.code if user.role else None,
+                    "role_name": user.role.name if user.role else None,
+                    "access_level": user.access_level,
+                    "access_level_display": dict(User.ACCESS_LEVEL_CHOICES).get(user.access_level, "نامشخص")
                 }
             }, status=status.HTTP_200_OK)
         
@@ -267,7 +234,7 @@ class UserRoleView(APIView):
     """
     مشاهده نقش و اطلاعات سازمانی یک کاربر (فقط ادمین)
     
-    GET /api/users/role/?user_id=2
+    GET /api/admin/users/role/?user_id=2
     """
     permission_classes = [permissions.IsAdminUser]
     
@@ -291,18 +258,18 @@ class UserRoleView(APIView):
                 "is_active": user.is_active,
                 "is_rejected": user.is_rejected(),
                 "rejection_reason": user.rejection_reason,
+                "access_level": user.access_level,
+                "access_level_display": dict(User.ACCESS_LEVEL_CHOICES).get(user.access_level, "نامشخص"),
                 "collection": {
-                    "id": user.collection.id if user.collection else None,
-                    "name": user.collection.name if user.collection else None,
                     "code": user.collection.code if user.collection else None,
+                    "name": user.collection.name if user.collection else None,
                 } if user.collection else None,
                 "sub_collection": {
-                    "id": user.sub_collection.id if user.sub_collection else None,
-                    "name": user.sub_collection.name if user.sub_collection else None,
                     "code": user.sub_collection.code if user.sub_collection else None,
+                    "name": user.sub_collection.name if user.sub_collection else None,
                 } if user.sub_collection else None,
                 "role": {
-                    "id": user.role.id if user.role else None,
+                    "code": user.role.code if user.role else None,
                     "name": user.role.name if user.role else None,
                     "level": user.role.level if user.role else None,
                 } if user.role else None,
@@ -320,9 +287,6 @@ class UserRoleView(APIView):
 class UserDetailView(generics.RetrieveUpdateAPIView):
     """
     مشاهده و ویرایش پروفایل کاربر خود
-    
-    GET /api/users/me/
-    PUT /api/users/me/
     """
     serializer_class = UserListSerializer
     permission_classes = [permissions.IsAuthenticated]
@@ -338,15 +302,6 @@ class UserDetailView(generics.RetrieveUpdateAPIView):
 class ChangePasswordView(APIView):
     """
     تغییر رمز عبور کاربر خود (با رمز قبلی)
-    
-    POST /api/change-password/
-    
-    Body:
-    {
-        "old_password": "OldPass@123",
-        "new_password": "NewPass@456",
-        "confirm_password": "NewPass@456"
-    }
     """
     permission_classes = [permissions.IsAuthenticated]
     
@@ -365,15 +320,6 @@ class ChangePasswordView(APIView):
 class AdminChangePasswordView(APIView):
     """
     تغییر رمز عبور کاربر توسط ادمین (بدون نیاز به رمز قبلی)
-    
-    POST /api/admin/change-password/
-    
-    Body:
-    {
-        "user_id": 2,
-        "new_password": "NewPass@123",
-        "confirm_password": "NewPass@123"
-    }
     """
     permission_classes = [permissions.IsAdminUser]
     
@@ -400,8 +346,6 @@ class AdminChangePasswordView(APIView):
 class MyQuotaListView(generics.ListAPIView):
     """
     نمایش تمام سهمیه‌های کاربر جاری
-    
-    GET /api/my-quotas/
     """
     serializer_class = UserQuotaUsageSerializer
     permission_classes = [permissions.IsAuthenticated]
@@ -413,15 +357,6 @@ class MyQuotaListView(generics.ListAPIView):
 class UseQuotaView(APIView):
     """
     مصرف سهمیه برای یک عملیات
-    
-    POST /api/use-quota/
-    
-    Body:
-    {
-        "service": "instagram",
-        "action": "read_comments",
-        "count": 5
-    }
     """
     permission_classes = [permissions.IsAuthenticated]
     
@@ -435,28 +370,24 @@ class UseQuotaView(APIView):
         action = serializer.validated_data['action']
         count = serializer.validated_data['count']
         
-        # بررسی اینکه کاربر زیرمجموعه دارد
         if not request.user.sub_collection:
             return Response({
                 "error": "شما به هیچ زیرمجموعه‌ای اختصاص داده نشده‌اید"
             }, status=status.HTTP_403_FORBIDDEN)
         
         try:
-            # پیدا کردن سهمیه مربوطه در زیرمجموعه کاربر
             sub_collection_quota = SubCollectionQuota.objects.get(
                 sub_collection=request.user.sub_collection,
                 service=service,
                 action=action
             )
             
-            # پیدا کردن یا ایجاد رکورد مصرف کاربر
             usage, created = UserQuotaUsage.objects.get_or_create(
                 user=request.user,
                 sub_collection_quota=sub_collection_quota,
                 defaults={'used_count': 0}
             )
             
-            # بررسی و مصرف
             if not usage.can_use(count):
                 return Response({
                     "success": False,
@@ -494,34 +425,37 @@ class SubCollectionQuotaListView(generics.ListAPIView):
     """
     نمایش سهمیه‌های یک زیرمجموعه (فقط ادمین)
     
-    GET /api/admin/subcollections/<pk>/quotas/
+    GET /api/admin/collections/<collection_code>/subcollections/<subcollection_code>/quotas/
     """
     serializer_class = SubCollectionQuotaSerializer
     permission_classes = [permissions.IsAdminUser]
     
     def get_queryset(self):
-        sub_collection_id = self.kwargs.get('pk')
-        return SubCollectionQuota.objects.filter(sub_collection_id=sub_collection_id)
+        collection_code = self.kwargs.get('collection_code')
+        subcollection_code = self.kwargs.get('subcollection_code')
+        
+        try:
+            collection = Collection.objects.get(code=collection_code)
+            sub_collection = SubCollection.objects.get(code=subcollection_code, parent_collection=collection)
+            return SubCollectionQuota.objects.filter(sub_collection=sub_collection)
+        except (Collection.DoesNotExist, SubCollection.DoesNotExist):
+            return SubCollectionQuota.objects.none()
 
 
 class SetSubCollectionQuotaView(APIView):
     """
     تنظیم سهمیه برای یک زیرمجموعه (فقط ادمین)
     
-    POST /api/admin/subcollections/quotas/set/
-    
-    Body:
-    {
-        "sub_collection_id": 1,
-        "service": "instagram",
-        "action": "read_comments",
-        "total_quota": 1000
-    }
+    POST /api/admin/collections/<collection_code>/subcollections/<subcollection_code>/quotas/set/
     """
     permission_classes = [permissions.IsAdminUser]
     
-    def post(self, request):
-        serializer = SetSubCollectionQuotaSerializer(data=request.data)
+    def post(self, request, collection_code, subcollection_code):
+        data = request.data.copy()
+        data['collection_code'] = collection_code
+        data['sub_collection_code'] = subcollection_code
+        
+        serializer = SetSubCollectionQuotaSerializer(data=data)
         
         if serializer.is_valid():
             quota, created = serializer.save()
@@ -537,15 +471,6 @@ class SetSubCollectionQuotaView(APIView):
 class ResetUserQuotaUsageView(APIView):
     """
     بازنشانی مصرف سهمیه یک کاربر (فقط ادمین)
-    
-    POST /api/admin/users/reset-quota/
-    
-    Body:
-    {
-        "user_id": 2,
-        "service": "instagram",
-        "action": "read_comments"
-    }
     """
     permission_classes = [permissions.IsAdminUser]
     
@@ -622,6 +547,7 @@ class CollectionDetailView(generics.RetrieveAPIView):
     queryset = Collection.objects.all()
     serializer_class = CollectionDetailSerializer
     permission_classes = [permissions.IsAdminUser]
+    lookup_field = 'code'
 
 
 class CollectionUpdateView(generics.UpdateAPIView):
@@ -629,6 +555,7 @@ class CollectionUpdateView(generics.UpdateAPIView):
     queryset = Collection.objects.all()
     serializer_class = CollectionCreateUpdateSerializer
     permission_classes = [permissions.IsAdminUser]
+    lookup_field = 'code'
     
     def update(self, request, *args, **kwargs):
         partial = kwargs.pop('partial', False)
@@ -647,12 +574,12 @@ class CollectionDeleteView(generics.DestroyAPIView):
     """حذف مجموعه (فقط ادمین)"""
     queryset = Collection.objects.all()
     permission_classes = [permissions.IsAdminUser]
+    lookup_field = 'code'
     
     def destroy(self, request, *args, **kwargs):
         collection = self.get_object()
         collection_name = collection.name
         
-        # بررسی وجود زیرمجموعه
         if collection.subcollections.exists():
             return Response({
                 "error": f"مجموعه {collection_name} دارای زیرمجموعه می‌باشد. ابتدا زیرمجموعه‌ها را حذف کنید."
@@ -666,30 +593,43 @@ class CollectionDeleteView(generics.DestroyAPIView):
 
 
 # ============================================
-# ویوهای مدیریت زیرمجموعه (SubCollection) - CRUD کامل
+# ویوهای مدیریت زیرمجموعه (SubCollection) - CRUD کامل با ساختار سلسله‌مراتبی
 # ============================================
 
 class SubCollectionListView(generics.ListAPIView):
-    """لیست زیرمجموعه‌ها (فقط ادمین) - قابل فیلتر با collection_id"""
+    """
+    لیست زیرمجموعه‌های یک مجموعه (فقط ادمین)
+    
+    GET /api/admin/collections/<collection_code>/subcollections/
+    """
     serializer_class = SubCollectionSerializer
     permission_classes = [permissions.IsAdminUser]
     
     def get_queryset(self):
-        queryset = SubCollection.objects.all()
-        collection_id = self.request.query_params.get('collection_id')
-        if collection_id:
-            queryset = queryset.filter(parent_collection_id=collection_id)
-        return queryset
+        collection_code = self.kwargs.get('collection_code')
+        try:
+            collection = Collection.objects.get(code=collection_code)
+            return SubCollection.objects.filter(parent_collection=collection)
+        except Collection.DoesNotExist:
+            return SubCollection.objects.none()
 
 
 class SubCollectionCreateView(generics.CreateAPIView):
-    """ایجاد زیرمجموعه جدید (فقط ادمین)"""
+    """
+    ایجاد زیرمجموعه جدید در یک مجموعه (فقط ادمین)
+    
+    POST /api/admin/collections/<collection_code>/subcollections/create/
+    """
     queryset = SubCollection.objects.all()
     serializer_class = SubCollectionCreateUpdateSerializer
     permission_classes = [permissions.IsAdminUser]
     
     def create(self, request, *args, **kwargs):
-        serializer = self.get_serializer(data=request.data)
+        collection_code = self.kwargs.get('collection_code')
+        data = request.data.copy()
+        data['parent_collection_code'] = collection_code
+        
+        serializer = self.get_serializer(data=data)
         serializer.is_valid(raise_exception=True)
         subcollection = serializer.save()
         
@@ -700,22 +640,53 @@ class SubCollectionCreateView(generics.CreateAPIView):
 
 
 class SubCollectionDetailView(generics.RetrieveAPIView):
-    """جزئیات یک زیرمجموعه (فقط ادمین)"""
-    queryset = SubCollection.objects.all()
+    """
+    جزئیات یک زیرمجموعه (فقط ادمین)
+    
+    GET /api/admin/collections/<collection_code>/subcollections/<subcollection_code>/
+    """
     serializer_class = SubCollectionDetailSerializer
     permission_classes = [permissions.IsAdminUser]
+    lookup_field = 'code'
+    
+    def get_object(self):
+        collection_code = self.kwargs.get('collection_code')
+        subcollection_code = self.kwargs.get('subcollection_code')
+        
+        try:
+            collection = Collection.objects.get(code=collection_code)
+            return SubCollection.objects.get(code=subcollection_code, parent_collection=collection)
+        except (Collection.DoesNotExist, SubCollection.DoesNotExist):
+            raise Http404("زیرمجموعه یافت نشد")
 
 
 class SubCollectionUpdateView(generics.UpdateAPIView):
-    """ویرایش زیرمجموعه (فقط ادمین)"""
-    queryset = SubCollection.objects.all()
+    """
+    ویرایش زیرمجموعه (فقط ادمین)
+    
+    PUT /api/admin/collections/<collection_code>/subcollections/<subcollection_code>/update/
+    """
     serializer_class = SubCollectionCreateUpdateSerializer
     permission_classes = [permissions.IsAdminUser]
+    
+    def get_object(self):
+        collection_code = self.kwargs.get('collection_code')
+        subcollection_code = self.kwargs.get('subcollection_code')
+        
+        try:
+            collection = Collection.objects.get(code=collection_code)
+            return SubCollection.objects.get(code=subcollection_code, parent_collection=collection)
+        except (Collection.DoesNotExist, SubCollection.DoesNotExist):
+            raise Http404("زیرمجموعه یافت نشد")
     
     def update(self, request, *args, **kwargs):
         partial = kwargs.pop('partial', False)
         instance = self.get_object()
-        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        
+        data = request.data.copy()
+        data['parent_collection_code'] = self.kwargs.get('collection_code')
+        
+        serializer = self.get_serializer(instance, data=data, partial=partial)
         serializer.is_valid(raise_exception=True)
         subcollection = serializer.save()
         
@@ -726,29 +697,38 @@ class SubCollectionUpdateView(generics.UpdateAPIView):
 
 
 class SubCollectionDeleteView(generics.DestroyAPIView):
-    """حذف زیرمجموعه (فقط ادمین)"""
-    queryset = SubCollection.objects.all()
+    """
+    حذف زیرمجموعه (فقط ادمین)
+    
+    DELETE /api/admin/collections/<collection_code>/subcollections/<subcollection_code>/delete/
+    """
     permission_classes = [permissions.IsAdminUser]
+    
+    def get_object(self):
+        collection_code = self.kwargs.get('collection_code')
+        subcollection_code = self.kwargs.get('subcollection_code')
+        
+        try:
+            collection = Collection.objects.get(code=collection_code)
+            return SubCollection.objects.get(code=subcollection_code, parent_collection=collection)
+        except (Collection.DoesNotExist, SubCollection.DoesNotExist):
+            raise Http404("زیرمجموعه یافت نشد")
     
     def destroy(self, request, *args, **kwargs):
         subcollection = self.get_object()
         subcollection_name = subcollection.name
         
-        # بررسی وجود نقش
         if subcollection.roles.exists():
             return Response({
                 "error": f"زیرمجموعه {subcollection_name} دارای نقش می‌باشد. ابتدا نقش‌ها را حذف کنید."
             }, status=status.HTTP_400_BAD_REQUEST)
         
-        # بررسی وجود کاربر
         if subcollection.users.exists():
             return Response({
                 "error": f"زیرمجموعه {subcollection_name} دارای کاربر می‌باشد. ابتدا کاربران را انتقال دهید."
             }, status=status.HTTP_400_BAD_REQUEST)
         
-        # حذف سهمیه‌های زیرمجموعه
         subcollection.quotas.all().delete()
-        
         subcollection.delete()
         
         return Response({
@@ -757,21 +737,178 @@ class SubCollectionDeleteView(generics.DestroyAPIView):
 
 
 # ============================================
-# ویو اختصاص کاربر به زیرمجموعه (بدون سهمیه - سهمیه از زیرمجموعه گرفته می‌شود)
+# ویوهای مدیریت نقش (Role) - CRUD کامل با ساختار سلسله‌مراتبی
+# ============================================
+
+class RoleListView(generics.ListAPIView):
+    """
+    لیست نقش‌های یک زیرمجموعه (فقط ادمین)
+    
+    GET /api/admin/collections/<collection_code>/subcollections/<subcollection_code>/roles/
+    """
+    serializer_class = RoleSimpleSerializer
+    permission_classes = [permissions.IsAdminUser]
+    
+    def get_queryset(self):
+        collection_code = self.kwargs.get('collection_code')
+        subcollection_code = self.kwargs.get('subcollection_code')
+        
+        try:
+            collection = Collection.objects.get(code=collection_code)
+            sub_collection = SubCollection.objects.get(code=subcollection_code, parent_collection=collection)
+            return Role.objects.filter(sub_collection=sub_collection)
+        except (Collection.DoesNotExist, SubCollection.DoesNotExist):
+            return Role.objects.none()
+
+
+class RoleCreateView(generics.CreateAPIView):
+    """
+    ایجاد نقش جدید در یک زیرمجموعه (فقط ادمین)
+    
+    POST /api/admin/collections/<collection_code>/subcollections/<subcollection_code>/roles/create/
+    """
+    queryset = Role.objects.all()
+    serializer_class = RoleCreateUpdateSerializer
+    permission_classes = [permissions.IsAdminUser]
+    
+    def create(self, request, *args, **kwargs):
+        collection_code = self.kwargs.get('collection_code')
+        subcollection_code = self.kwargs.get('subcollection_code')
+        
+        data = request.data.copy()
+        data['collection_code'] = collection_code
+        data['sub_collection_code'] = subcollection_code
+        
+        serializer = self.get_serializer(data=data)
+        serializer.is_valid(raise_exception=True)
+        role = serializer.save()
+        
+        response_serializer = RoleSimpleSerializer(role)
+        
+        return Response({
+            "message": f"نقش {role.name} با موفقیت ایجاد شد",
+            "role": response_serializer.data
+        }, status=status.HTTP_201_CREATED)
+
+
+class RoleDetailView(generics.RetrieveAPIView):
+    """
+    جزئیات یک نقش (فقط ادمین)
+    
+    GET /api/admin/collections/<collection_code>/subcollections/<subcollection_code>/roles/<role_code>/
+    """
+    serializer_class = RoleDetailSerializer
+    permission_classes = [permissions.IsAdminUser]
+    lookup_field = 'code'
+    
+    def get_object(self):
+        collection_code = self.kwargs.get('collection_code')
+        subcollection_code = self.kwargs.get('subcollection_code')
+        role_code = self.kwargs.get('role_code')
+        
+        try:
+            collection = Collection.objects.get(code=collection_code)
+            sub_collection = SubCollection.objects.get(code=subcollection_code, parent_collection=collection)
+            return Role.objects.get(code=role_code, sub_collection=sub_collection)
+        except (Collection.DoesNotExist, SubCollection.DoesNotExist, Role.DoesNotExist):
+            raise Http404("نقش یافت نشد")
+
+
+class RoleUpdateView(generics.UpdateAPIView):
+    """
+    ویرایش نقش (فقط ادمین)
+    
+    PUT /api/admin/collections/<collection_code>/subcollections/<subcollection_code>/roles/<role_code>/update/
+    """
+    serializer_class = RoleCreateUpdateSerializer
+    permission_classes = [permissions.IsAdminUser]
+    
+    def get_object(self):
+        collection_code = self.kwargs.get('collection_code')
+        subcollection_code = self.kwargs.get('subcollection_code')
+        role_code = self.kwargs.get('role_code')
+        
+        try:
+            collection = Collection.objects.get(code=collection_code)
+            sub_collection = SubCollection.objects.get(code=subcollection_code, parent_collection=collection)
+            return Role.objects.get(code=role_code, sub_collection=sub_collection)
+        except (Collection.DoesNotExist, SubCollection.DoesNotExist, Role.DoesNotExist):
+            raise Http404("نقش یافت نشد")
+    
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+        
+        collection_code = self.kwargs.get('collection_code')
+        subcollection_code = self.kwargs.get('subcollection_code')
+        
+        data = request.data.copy()
+        data['collection_code'] = collection_code
+        data['sub_collection_code'] = subcollection_code
+        
+        serializer = self.get_serializer(instance, data=data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        role = serializer.save()
+        
+        return Response({
+            "message": f"نقش {role.name} با موفقیت ویرایش شد",
+            "role": RoleSimpleSerializer(role).data
+        }, status=status.HTTP_200_OK)
+
+
+class RoleDeleteView(generics.DestroyAPIView):
+    """
+    حذف نقش (فقط ادمین)
+    
+    DELETE /api/admin/collections/<collection_code>/subcollections/<subcollection_code>/roles/<role_code>/delete/
+    """
+    permission_classes = [permissions.IsAdminUser]
+    
+    def get_object(self):
+        collection_code = self.kwargs.get('collection_code')
+        subcollection_code = self.kwargs.get('subcollection_code')
+        role_code = self.kwargs.get('role_code')
+        
+        try:
+            collection = Collection.objects.get(code=collection_code)
+            sub_collection = SubCollection.objects.get(code=subcollection_code, parent_collection=collection)
+            return Role.objects.get(code=role_code, sub_collection=sub_collection)
+        except (Collection.DoesNotExist, SubCollection.DoesNotExist, Role.DoesNotExist):
+            raise Http404("نقش یافت نشد")
+    
+    def destroy(self, request, *args, **kwargs):
+        role = self.get_object()
+        role_name = role.name
+        
+        if role.users.exists():
+            return Response({
+                "error": f"نقش {role_name} به کاربر(انی) اختصاص دارد. ابتدا نقش کاربران را تغییر دهید."
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        role.delete()
+        
+        return Response({
+            "message": f"نقش {role_name} با موفقیت حذف شد"
+        }, status=status.HTTP_200_OK)
+
+
+# ============================================
+# ویو اختصاص کاربر به زیرمجموعه
 # ============================================
 
 class AssignUserToSubCollectionView(APIView):
     """
     اختصاص کاربر به زیرمجموعه (فقط ادمین)
-    سهمیه کاربر به صورت خودکار از سهمیه‌های زیرمجموعه گرفته می‌شود
     
-    POST /api/subcollections/assign-user/
+    POST /api/admin/subcollections/assign-user/
     
     Body:
     {
         "user_id": 5,
-        "sub_collection_id": 1,
-        "role_id": 3
+        "collection_code": "FANNY",
+        "sub_collection_code": "DEV",
+        "role_code": "SENIOR_DEV",
+        "access_level": 3
     }
     """
     permission_classes = [permissions.IsAdminUser]
@@ -787,131 +924,17 @@ class AssignUserToSubCollectionView(APIView):
                 "user": {
                     "id": user.id,
                     "username": user.username,
-                    "collection": user.collection.name if user.collection else None,
-                    "sub_collection": user.sub_collection.name if user.sub_collection else None,
-                    "role": user.role.name if user.role else None,
+                    "collection_code": user.collection.code if user.collection else None,
+                    "collection_name": user.collection.name if user.collection else None,
+                    "sub_collection_code": user.sub_collection.code if user.sub_collection else None,
+                    "sub_collection_name": user.sub_collection.name if user.sub_collection else None,
+                    "role_code": user.role.code if user.role else None,
+                    "role_name": user.role.name if user.role else None,
+                    "access_level": user.access_level,
+                    "access_level_display": dict(User.ACCESS_LEVEL_CHOICES).get(user.access_level, "نامشخص"),
                     "is_active": user.is_active
                 },
                 "quotas": created_quotas
             }, status=status.HTTP_200_OK)
         
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-    
-# ============================================
-# ویوهای مدیریت نقش (Role) - CRUD کامل
-# ============================================
-
-class RoleListView(generics.ListAPIView):
-    """
-    لیست همه نقش‌ها (فقط ادمین)
-    قابل فیلتر با sub_collection_id
-    
-    GET /api/admin/roles/?sub_collection_id=1
-    """
-    serializer_class = RoleSimpleSerializer
-    permission_classes = [permissions.IsAdminUser]
-    
-    def get_queryset(self):
-        queryset = Role.objects.all()
-        sub_collection_id = self.request.query_params.get('sub_collection_id')
-        if sub_collection_id:
-            queryset = queryset.filter(sub_collection_id=sub_collection_id)
-        return queryset
-
-
-class RoleCreateView(generics.CreateAPIView):
-    """
-    ایجاد نقش جدید (فقط ادمین)
-    
-    POST /api/admin/roles/create/
-    
-    Body:
-    {
-        "name": "توسعه‌دهنده ارشد",
-        "code": "SENIOR_DEV",
-        "sub_collection": 1,
-        "level": 1,
-        "description": "توسعه‌دهنده با 5 سال سابقه"
-    }
-    """
-    queryset = Role.objects.all()
-    serializer_class = RoleCreateUpdateSerializer
-    permission_classes = [permissions.IsAdminUser]
-    
-    def create(self, request, *args, **kwargs):
-        serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        role = serializer.save()
-        
-        return Response({
-            "message": f"نقش {role.name} با موفقیت ایجاد شد",
-            "role": RoleSimpleSerializer(role).data
-        }, status=status.HTTP_201_CREATED)
-
-
-class RoleDetailView(generics.RetrieveAPIView):
-    """
-    جزئیات یک نقش (فقط ادمین)
-    
-    GET /api/admin/roles/<id>/
-    """
-    queryset = Role.objects.all()
-    serializer_class = RoleDetailSerializer
-    permission_classes = [permissions.IsAdminUser]
-
-
-class RoleUpdateView(generics.UpdateAPIView):
-    """
-    ویرایش نقش (فقط ادمین)
-    
-    PUT /api/admin/roles/<id>/update/
-    
-    Body:
-    {
-        "name": "نام جدید",
-        "code": "CODE_NEW",
-        "level": 2,
-        "description": "توضیحات جدید"
-    }
-    """
-    queryset = Role.objects.all()
-    serializer_class = RoleCreateUpdateSerializer
-    permission_classes = [permissions.IsAdminUser]
-    
-    def update(self, request, *args, **kwargs):
-        partial = kwargs.pop('partial', False)
-        instance = self.get_object()
-        serializer = self.get_serializer(instance, data=request.data, partial=partial)
-        serializer.is_valid(raise_exception=True)
-        role = serializer.save()
-        
-        return Response({
-            "message": f"نقش {role.name} با موفقیت ویرایش شد",
-            "role": RoleSimpleSerializer(role).data
-        }, status=status.HTTP_200_OK)
-
-
-class RoleDeleteView(generics.DestroyAPIView):
-    """
-    حذف نقش (فقط ادمین)
-    
-    DELETE /api/admin/roles/<id>/delete/
-    """
-    queryset = Role.objects.all()
-    permission_classes = [permissions.IsAdminUser]
-    
-    def destroy(self, request, *args, **kwargs):
-        role = self.get_object()
-        role_name = role.name
-        
-        # بررسی اینکه کاربری با این نقش وجود نداشته باشد
-        if role.users.exists():
-            return Response({
-                "error": f"نقش {role_name} به کاربر(انی) اختصاص دارد. ابتدا نقش کاربران را تغییر دهید."
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        role.delete()
-        
-        return Response({
-            "message": f"نقش {role_name} با موفقیت حذف شد"
-        }, status=status.HTTP_200_OK)
