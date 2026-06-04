@@ -18,7 +18,6 @@ urlpatterns = [
     # سهمیه کاربر (کاربر عادی)
     # ============================================
     path('my-quotas/', views.MyQuotaListView.as_view(), name='my-quotas'),
-    path('use-quota/', views.UseQuotaView.as_view(), name='use-quota'),
     
     # ============================================
     # مدیریت کاربران (فقط ادمین)
@@ -37,44 +36,44 @@ urlpatterns = [
     # ============================================
     path('admin/collections/', views.CollectionListView.as_view(), name='collection-list'),
     path('admin/collections/create/', views.CollectionCreateView.as_view(), name='collection-create'),
-    path('admin/collections/<str:code>/', views.CollectionDetailView.as_view(), name='collection-detail'),
-    path('admin/collections/<str:code>/update/', views.CollectionUpdateView.as_view(), name='collection-update'),
-    path('admin/collections/<str:code>/delete/', views.CollectionDeleteView.as_view(), name='collection-delete'),
+    path('admin/collections/<int:code>/', views.CollectionDetailView.as_view(), name='collection-detail'),
+    path('admin/collections/<int:code>/update/', views.CollectionUpdateView.as_view(), name='collection-update'),
+    path('admin/collections/<int:code>/delete/', views.CollectionDeleteView.as_view(), name='collection-delete'),
     
     # ============================================
     # مدیریت زیرمجموعه‌ها (SubCollection) - ساختار سلسله‌مراتبی
     # ============================================
-    path('admin/collections/<str:collection_code>/subcollections/', 
+    path('admin/collections/<int:collection_code>/subcollections/', 
          views.SubCollectionListView.as_view(), name='subcollection-list'),
-    path('admin/collections/<str:collection_code>/subcollections/create/', 
+    path('admin/collections/<int:collection_code>/subcollections/create/', 
          views.SubCollectionCreateView.as_view(), name='subcollection-create'),
-    path('admin/collections/<str:collection_code>/subcollections/<str:subcollection_code>/', 
+    path('admin/collections/<int:collection_code>/subcollections/<int:subcollection_code>/', 
          views.SubCollectionDetailView.as_view(), name='subcollection-detail'),
-    path('admin/collections/<str:collection_code>/subcollections/<str:subcollection_code>/update/', 
+    path('admin/collections/<int:collection_code>/subcollections/<int:subcollection_code>/update/', 
          views.SubCollectionUpdateView.as_view(), name='subcollection-update'),
-    path('admin/collections/<str:collection_code>/subcollections/<str:subcollection_code>/delete/', 
+    path('admin/collections/<int:collection_code>/subcollections/<int:subcollection_code>/delete/', 
          views.SubCollectionDeleteView.as_view(), name='subcollection-delete'),
     
     # ============================================
     # مدیریت نقش‌ها (Role) - ساختار سلسله‌مراتبی
     # ============================================
-    path('admin/collections/<str:collection_code>/subcollections/<str:subcollection_code>/roles/', 
+    path('admin/collections/<int:collection_code>/subcollections/<int:subcollection_code>/roles/', 
          views.RoleListView.as_view(), name='role-list'),
-    path('admin/collections/<str:collection_code>/subcollections/<str:subcollection_code>/roles/create/', 
+    path('admin/collections/<int:collection_code>/subcollections/<int:subcollection_code>/roles/create/', 
          views.RoleCreateView.as_view(), name='role-create'),
-    path('admin/collections/<str:collection_code>/subcollections/<str:subcollection_code>/roles/<str:role_code>/', 
+    path('admin/collections/<int:collection_code>/subcollections/<int:subcollection_code>/roles/<int:role_code>/', 
          views.RoleDetailView.as_view(), name='role-detail'),
-    path('admin/collections/<str:collection_code>/subcollections/<str:subcollection_code>/roles/<str:role_code>/update/', 
+    path('admin/collections/<int:collection_code>/subcollections/<int:subcollection_code>/roles/<int:role_code>/update/', 
          views.RoleUpdateView.as_view(), name='role-update'),
-    path('admin/collections/<str:collection_code>/subcollections/<str:subcollection_code>/roles/<str:role_code>/delete/', 
+    path('admin/collections/<int:collection_code>/subcollections/<int:subcollection_code>/roles/<int:role_code>/delete/', 
          views.RoleDeleteView.as_view(), name='role-delete'),
     
     # ============================================
     # مدیریت سهمیه زیرمجموعه - ساختار سلسله‌مراتبی
     # ============================================
-    path('admin/collections/<str:collection_code>/subcollections/<str:subcollection_code>/quotas/', 
+    path('admin/collections/<int:collection_code>/subcollections/<int:subcollection_code>/quotas/', 
          views.SubCollectionQuotaListView.as_view(), name='subcollection-quotas'),
-    path('admin/collections/<str:collection_code>/subcollections/<str:subcollection_code>/quotas/set/', 
+    path('admin/collections/<int:collection_code>/subcollections/<int:subcollection_code>/quotas/set/', 
          views.SetSubCollectionQuotaView.as_view(), name='set-subcollection-quota'),
     
     # ============================================
@@ -82,4 +81,9 @@ urlpatterns = [
     # ============================================
     path('admin/subcollections/assign-user/', 
          views.AssignUserToSubCollectionView.as_view(), name='assign-user-to-subcollection'),
+
+    # ============================================
+    # سرویس‌های اینستاگرام و تلگرام (با مصرف خودکار سهمیه)
+    # ============================================
+    path('instagram/comments/', views.GetInstagramCommentsView.as_view(), name='instagram-comments'),
 ]

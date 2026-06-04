@@ -5,6 +5,14 @@ from django.utils import timezone
 from django.core.exceptions import ValidationError
 
 
+from django.contrib.auth.models import AbstractUser
+from django.db import models
+from django.core.validators import RegexValidator
+from django.utils import timezone
+from django.core.exceptions import ValidationError
+from django.db import transaction
+
+
 # ============================================
 # مدل مجموعه (Collection)
 # ============================================
@@ -12,9 +20,9 @@ from django.core.exceptions import ValidationError
 class Collection(models.Model):
     """
     مجموعه اصلی سازمان
-    مثال: مجموعه فنی، مجموعه مالی، مجموعه منابع انسانی
+    مثال: مجموعه فنی (کد: 1001)، مجموعه مالی (کد: 1002)
     """
-    code = models.CharField(max_length=20, unique=True, verbose_name="کد مجموعه")
+    code = models.IntegerField(unique=True, verbose_name="کد مجموعه")  # ✅ عددی
     name = models.CharField(max_length=100, unique=True, verbose_name="نام مجموعه")
     description = models.TextField(blank=True, verbose_name="توضیحات")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -36,8 +44,8 @@ class Collection(models.Model):
 class SubCollection(models.Model):
     """
     زیرمجموعه‌های هر مجموعه
-    هر مجموعه زیرمجموعه‌های خودش را دارد که شناسه آن ترکیبی از مجموعه و کد است
-    مثال: مجموعه فنی -> زیرمجموعه نرم‌افزار (کد: DEV)
+    هر مجموعه زیرمجموعه‌های خودش را دارد که کد آن عددی است
+    مثال: مجموعه فنی (1001) -> زیرمجموعه نرم‌افزار (کد: 2001)
     """
     parent_collection = models.ForeignKey(
         Collection,
@@ -45,7 +53,7 @@ class SubCollection(models.Model):
         related_name='subcollections',
         verbose_name="مجموعه مادر"
     )
-    code = models.CharField(max_length=20, verbose_name="کد زیرمجموعه")
+    code = models.IntegerField(verbose_name="کد زیرمجموعه")  # ✅ عددی
     name = models.CharField(max_length=100, verbose_name="نام زیرمجموعه")
     description = models.TextField(blank=True, verbose_name="توضیحات")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -55,7 +63,7 @@ class SubCollection(models.Model):
         verbose_name = "زیرمجموعه"
         verbose_name_plural = "زیرمجموعه‌ها"
         ordering = ['parent_collection', 'code']
-        unique_together = [['parent_collection', 'code']]  # کلید ترکیبی
+        unique_together = [['parent_collection', 'code']]  # کلید ترکیبی (مجموعه + کد عددی)
     
     def __str__(self):
         return f"{self.parent_collection.code} - {self.code} - {self.name}"
@@ -68,8 +76,8 @@ class SubCollection(models.Model):
 class Role(models.Model):
     """
     نقش‌های تعریف شده برای هر زیرمجموعه
-    هر زیرمجموعه نقش‌های خودش را دارد
-    مثال: زیرمجموعه نرم‌افزار -> نقش توسعه‌دهنده ارشد (کد: SENIOR_DEV)
+    هر زیرمجموعه نقش‌های خودش را دارد که کد آن عددی است
+    مثال: زیرمجموعه نرم‌افزار (2001) -> نقش توسعه‌دهنده (کد: 3001)
     """
     sub_collection = models.ForeignKey(
         SubCollection,
@@ -77,7 +85,7 @@ class Role(models.Model):
         related_name='roles',
         verbose_name="زیرمجموعه مربوطه"
     )
-    code = models.CharField(max_length=20, verbose_name="کد نقش")
+    code = models.IntegerField(verbose_name="کد نقش")  # ✅ عددی
     name = models.CharField(max_length=50, verbose_name="نام نقش")
     level = models.PositiveSmallIntegerField(default=1, verbose_name="سطح دسترسی (عدد کمتر = دسترسی بالاتر)")
     description = models.TextField(blank=True, verbose_name="توضیحات")
@@ -88,11 +96,10 @@ class Role(models.Model):
         verbose_name = "نقش"
         verbose_name_plural = "نقش‌ها"
         ordering = ['sub_collection', 'level', 'code']
-        unique_together = [['sub_collection', 'code']]  # کلید ترکیبی
+        unique_together = [['sub_collection', 'code']]  # کلید ترکیبی (زیرمجموعه + کد عددی)
     
     def __str__(self):
         return f"{self.sub_collection} - {self.code} - {self.name}"
-
 
 # ============================================
 # مدل سهمیه زیرمجموعه (SubCollectionQuota)
@@ -172,13 +179,7 @@ class User(AbstractUser):
         message="شماره تلفن باید با 09 شروع شود و 11 رقم باشد"
     )
     
-    ACCESS_LEVEL_CHOICES = [
-        (1, 'سطح 1 - پایه'),
-        (2, 'سطح 2 - معمولی'),
-        (3, 'سطح 3 - پیشرفته'),
-        (4, 'سطح 4 - ویژه'),
-        (5, 'سطح 5 - ادمین مجموعه'),
-    ]
+
     
     # فیلدهای پایه
     phone = models.CharField(
@@ -245,18 +246,14 @@ class User(AbstractUser):
     
     role = models.ForeignKey(
         Role,
-        on_delete=models.PROTECT,
+        on_delete=models.SET_NULL,
         null=True,
         blank=True,
         related_name='users',
         verbose_name="نقش"
     )
     
-    access_level = models.PositiveSmallIntegerField(
-        choices=ACCESS_LEVEL_CHOICES,
-        default=1,
-        verbose_name="سطح دسترسی"
-    )
+
     
     class Meta:
         verbose_name = "کاربر"
@@ -415,18 +412,45 @@ class UserQuotaUsage(models.Model):
             return True
         return self.used_count + count <= self.total_quota
     
+# accounts/models.py - در کلاس UserQuotaUsage
+
+
     def use(self, count=1):
-        if not self.can_use(count):
-            raise ValidationError(
-                f"سهمیه {self.action_display} در {self.service_display} تمام شده است. "
-                f"(مصرف: {self.used_count} از {self.total_quota})"
-            )
+        """استفاده از سهمیه با قفل رکورد"""
+        with transaction.atomic():
+            # قفل کردن رکورد برای جلوگیری از همزمانی
+            locked_usage = UserQuotaUsage.objects.select_for_update().get(pk=self.pk)
         
-        self.used_count += count
-        self.save()
-        return self.remaining_quota
-    
+            if not locked_usage.can_use(count):
+                raise ValidationError(
+                    f"سهمیه {self.action_display} در {self.service_display} تمام شده است. "
+                    f"(مصرف: {locked_usage.used_count} از {locked_usage.total_quota})"
+                )
+        
+            locked_usage.used_count += count
+            locked_usage.save()
+        
+            # به‌روزرسانی شیء فعلی
+            self.used_count = locked_usage.used_count
+        
+        return self.remaining_quota    
     def reset_usage(self):
         self.used_count = 0
         self.save()
         return self
+    
+    def use_quota(self, count=1, save=True):
+        """
+     مصرف سهمیه (داخل تراکنش استفاده شود)
+        """
+        if not self.can_use(count):
+            raise ValidationError(
+                f"سهمیه {self.action_display} در {self.service_display} تمام شده است."
+            )
+    
+        self.used_count += count
+        if save:
+            self.save()
+        return self.remaining_quota
+    
+

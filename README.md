@@ -1,4 +1,4 @@
-NEW VERSION - HOS Project API Documentation
+v1.0.2 - HOS Project API Documentation
 
 ================================================================================
                            پروژه HOS
@@ -21,14 +21,14 @@ HOS یک سیستم مدیریت دسترسی سازمانی است که برا�
 ✅ تغییر رمز عبور توسط کاربر (با رمز قبلی)
 ✅ تغییر رمز عبور توسط ادمین (بدون نیاز به رمز قبلی)
 ✅ مدیریت کامل مجموعه‌ها، زیرمجموعه‌ها و نقش‌ها
-✅ سطح دسترسی 1 تا 5 برای کاربران
 ✅ ساختار سلسله‌مراتبی در APIها
-✅ استفاده از کلید ترکیبی (کدها) به جای ID
+✅ استفاده از کدهای عددی به جای کدهای کلمه‌ای
+✅ مصرف خودکار سهمیه (بدون نیاز به فراخوانی جداگانه)
 
 🛠 تکنولوژی‌های استفاده شده
 ================================================================================
 
-Django 4.2              - فریمورک اصلی
+Django 5.2.14          - فریمورک اصلی
 Django REST Framework   - ساخت API
 Simple JWT              - احراز هویت با توکن
 PostgreSQL              - دیتابیس
@@ -40,8 +40,8 @@ Python 3.11             - زبان برنامه‌نویسی
 
 1. کلون کردن پروژه:
 --------------------------------------------------------------------------------
-git clone https://github.com/your-repo/hos.git
-cd hos
+git clone https://github.com/AkbarMansourifar/hos-user-management.git
+cd hos-user-management
 
 2. ساخت محیط مجازی:
 --------------------------------------------------------------------------------
@@ -56,7 +56,8 @@ pip install -r requirements.txt
 4. تنظیم دیتابیس PostgreSQL:
 --------------------------------------------------------------------------------
 sudo -u postgres psql
-CREATE DATABASE hos OWNER your_username;
+CREATE DATABASE hos_db OWNER hos_user;
+GRANT ALL PRIVILEGES ON DATABASE hos_db TO hos_user;
 \q
 
 5. اعمال migrations:
@@ -105,13 +106,14 @@ Authorization: Bearer <your_access_token>
                   └── کاربر (User)
                          └── مصرف سهمیه (UserQuotaUsage)
 
-سطوح دسترسی (Access Level):
+کدها (Codes):
 --------------------------------------------------------------------------------
-1 - سطح 1 (پایه)      - پایین‌ترین سطح دسترسی
-2 - سطح 2 (معمولی)    - دسترسی معمولی
-3 - سطح 3 (پیشرفته)   - دسترسی پیشرفته
-4 - سطح 4 (ویژه)      - دسترسی ویژه
-5 - سطح 5 (ادمین مجموعه) - بالاترین سطح دسترسی
+کد مجموعه، زیرمجموعه و نقش از نوع عددی (IntegerField) هستند:
+- مجموعه: 1001, 1002, ...
+- زیرمجموعه: 2001, 2002, ...
+- نقش: 3001, 3002, ...
+
+این کدها توسط ادمین هنگام ایجاد وارد می‌شوند.
 
 ================================================================================
                            لیست کامل APIها
@@ -159,15 +161,13 @@ Authorization: Bearer <your_access_token>
            "username": "rezamohammadi",
            "phone": "09123456789",
            "email": "reza@example.com",
-           "collection_code": "FANNY",
+           "collection_code": 1001,
            "collection_name": "فنی و مهندسی",
-           "sub_collection_code": "DEV",
+           "sub_collection_code": 2001,
            "sub_collection_name": "توسعه نرم‌افزار",
-           "role_code": "SENIOR_DEV",
+           "role_code": 3001,
            "role_name": "توسعه‌دهنده ارشد",
            "role_level": 1,
-           "access_level": 3,
-           "access_level_display": "سطح 3 - پیشرفته",
            "quotas": [...]
        }
    }
@@ -188,9 +188,10 @@ Authorization: Bearer <your_access_token>
    Headers: Authorization: Bearer <token>
    Body:
    {
-       "email": "reza.new@example.com",
-       "phone": "09123456789"
+       "email": "reza.new@example.com"
    }
+   
+   فیلدهای قابل ویرایش: email, first_name, last_name, phone
 
 5. تغییر رمز عبور (با رمز قبلی)
    متد: POST
@@ -208,30 +209,6 @@ Authorization: Bearer <your_access_token>
    آدرس: /api/my-quotas/
    Headers: Authorization: Bearer <token>
 
-7. مصرف سهمیه
-   متد: POST
-   آدرس: /api/use-quota/
-   Headers: Authorization: Bearer <token>
-   Body:
-   {
-       "service": "instagram",
-       "action": "read_comments",
-       "count": 5
-   }
-   
-   Response:
-   {
-       "success": true,
-       "message": "5 بار از سهمیه خواندن کامنت استفاده شد",
-       "service": "instagram",
-       "action": "read_comments",
-       "count_used": 5,
-       "total_quota": 100,
-       "used_quota": 5,
-       "remaining": 95,
-       "usage_percentage": 5
-   }
-
 ================================================================================
 
 👑 APIهای ادمین (نیاز به توکن + is_staff=True)
@@ -240,31 +217,30 @@ Authorization: Bearer <your_access_token>
 مدیریت کاربران:
 --------------------------------------------------------------------------------
 
-8. لیست همه کاربران
+7. لیست همه کاربران
    متد: GET
    آدرس: /api/admin/users/
    Headers: Authorization: Bearer <admin_token>
 
-9. لیست کاربران در انتظار تایید
+8. لیست کاربران در انتظار تایید
    متد: GET
    آدرس: /api/admin/users/pending/
    Headers: Authorization: Bearer <admin_token>
 
-10. تایید کاربر با تعیین نقش
-    متد: POST
-    آدرس: /api/admin/users/approve-with-role/
-    Headers: Authorization: Bearer <admin_token>
-    Body:
-    {
-        "user_id": 2,
-        "collection_code": "FANNY",
-        "sub_collection_id": 1,
-        "role_id": 1,
-        "access_level": 3,
-        "is_approved": true
-    }
+9. تایید کاربر با تعیین نقش
+   متد: POST
+   آدرس: /api/admin/users/approve-with-role/
+   Headers: Authorization: Bearer <admin_token>
+   Body:
+   {
+       "user_id": 2,
+       "collection_code": 1001,
+       "sub_collection_id": 2001,
+       "role_id": 3001,
+       "is_approved": true
+   }
 
-11. رد درخواست کاربر
+10. رد درخواست کاربر
     متد: POST
     آدرس: /api/admin/users/reject/
     Headers: Authorization: Bearer <admin_token>
@@ -274,7 +250,7 @@ Authorization: Bearer <your_access_token>
         "reason": "مدارک ناقص است"
     }
 
-12. تغییر رمز عبور توسط ادمین (بدون رمز قبلی)
+11. تغییر رمز عبور توسط ادمین (بدون رمز قبلی)
     متد: POST
     آدرس: /api/admin/users/change-password/
     Headers: Authorization: Bearer <admin_token>
@@ -285,25 +261,24 @@ Authorization: Bearer <your_access_token>
         "confirm_password": "AdminReset@123"
     }
 
-13. مشاهده نقش یک کاربر
+12. مشاهده نقش یک کاربر
     متد: GET
     آدرس: /api/admin/users/role/?user_id=2
     Headers: Authorization: Bearer <admin_token>
 
-14. تغییر نقش و سطح دسترسی کاربر
+13. تغییر نقش کاربر
     متد: POST
     آدرس: /api/admin/users/assign-role/
     Headers: Authorization: Bearer <admin_token>
     Body:
     {
         "user_id": 2,
-        "collection_code": "FANNY",
-        "sub_collection_id": 1,
-        "role_id": 1,
-        "access_level": 4
+        "collection_code": 1001,
+        "sub_collection_id": 2001,
+        "role_id": 3001
     }
 
-15. بازنشانی مصرف سهمیه کاربر
+14. بازنشانی مصرف سهمیه کاربر
     متد: POST
     آدرس: /api/admin/users/reset-quota/
     Headers: Authorization: Bearer <admin_token>
@@ -319,41 +294,41 @@ Authorization: Bearer <your_access_token>
 مدیریت مجموعه‌ها (Collection):
 --------------------------------------------------------------------------------
 
-16. لیست همه مجموعه‌ها
+15. لیست همه مجموعه‌ها
     متد: GET
     آدرس: /api/admin/collections/
     Headers: Authorization: Bearer <admin_token>
 
-17. ایجاد مجموعه جدید
+16. ایجاد مجموعه جدید
     متد: POST
     آدرس: /api/admin/collections/create/
     Headers: Authorization: Bearer <admin_token>
     Body:
     {
-        "code": "FANNY",
+        "code": 1001,
         "name": "فنی و مهندسی",
         "description": "مجموعه فنی و مهندسی شرکت"
     }
 
-18. جزئیات یک مجموعه (با کد)
+17. جزئیات یک مجموعه (با کد)
     متد: GET
-    آدرس: /api/admin/collections/FANNY/
+    آدرس: /api/admin/collections/1001/
     Headers: Authorization: Bearer <admin_token>
 
-19. ویرایش مجموعه
+18. ویرایش مجموعه
     متد: PUT
-    آدرس: /api/admin/collections/FANNY/update/
+    آدرس: /api/admin/collections/1001/update/
     Headers: Authorization: Bearer <admin_token>
     Body:
     {
-        "code": "FANNY_ADV",
+        "code": 1001,
         "name": "فنی و مهندسی پیشرفته",
         "description": "توضیحات جدید"
     }
 
-20. حذف مجموعه
+19. حذف مجموعه
     متد: DELETE
-    آدرس: /api/admin/collections/TEST/delete/
+    آدرس: /api/admin/collections/1002/delete/
     Headers: Authorization: Bearer <admin_token>
 
 ================================================================================
@@ -361,41 +336,41 @@ Authorization: Bearer <your_access_token>
 مدیریت زیرمجموعه‌ها (SubCollection) - ساختار سلسله‌مراتبی:
 --------------------------------------------------------------------------------
 
-21. لیست زیرمجموعه‌های یک مجموعه
+20. لیست زیرمجموعه‌های یک مجموعه
     متد: GET
-    آدرس: /api/admin/collections/FANNY/subcollections/
+    آدرس: /api/admin/collections/1001/subcollections/
     Headers: Authorization: Bearer <admin_token>
 
-22. ایجاد زیرمجموعه جدید
+21. ایجاد زیرمجموعه جدید
     متد: POST
-    آدرس: /api/admin/collections/FANNY/subcollections/create/
+    آدرس: /api/admin/collections/1001/subcollections/create/
     Headers: Authorization: Bearer <admin_token>
     Body:
     {
-        "code": "DEV",
+        "code": 2001,
         "name": "توسعه نرم‌افزار",
         "description": "زیرمجموعه توسعه نرم‌افزار"
     }
 
-23. جزئیات یک زیرمجموعه
+22. جزئیات یک زیرمجموعه
     متد: GET
-    آدرس: /api/admin/collections/FANNY/subcollections/DEV/
+    آدرس: /api/admin/collections/1001/subcollections/2001/
     Headers: Authorization: Bearer <admin_token>
 
-24. ویرایش زیرمجموعه
+23. ویرایش زیرمجموعه
     متد: PUT
-    آدرس: /api/admin/collections/FANNY/subcollections/DEV/update/
+    آدرس: /api/admin/collections/1001/subcollections/2001/update/
     Headers: Authorization: Bearer <admin_token>
     Body:
     {
-        "code": "DEV_ADV",
+        "code": 2001,
         "name": "توسعه نرم‌افزار پیشرفته",
         "description": "توضیحات جدید"
     }
 
-25. حذف زیرمجموعه
+24. حذف زیرمجموعه
     متد: DELETE
-    آدرس: /api/admin/collections/FANNY/subcollections/DEV/delete/
+    آدرس: /api/admin/collections/1001/subcollections/2001/delete/
     Headers: Authorization: Bearer <admin_token>
 
 ================================================================================
@@ -403,18 +378,18 @@ Authorization: Bearer <your_access_token>
 مدیریت نقش‌ها (Role) - ساختار سلسله‌مراتبی:
 --------------------------------------------------------------------------------
 
-26. لیست نقش‌های یک زیرمجموعه
+25. لیست نقش‌های یک زیرمجموعه
     متد: GET
-    آدرس: /api/admin/collections/FANNY/subcollections/DEV/roles/
+    آدرس: /api/admin/collections/1001/subcollections/2001/roles/
     Headers: Authorization: Bearer <admin_token>
 
-27. ایجاد نقش جدید
+26. ایجاد نقش جدید
     متد: POST
-    آدرس: /api/admin/collections/FANNY/subcollections/DEV/roles/create/
+    آدرس: /api/admin/collections/1001/subcollections/2001/roles/create/
     Headers: Authorization: Bearer <admin_token>
     Body:
     {
-        "code": "SENIOR_DEV",
+        "code": 3001,
         "name": "توسعه‌دهنده ارشد",
         "level": 1,
         "description": "توسعه‌دهنده با 5 سال سابقه"
@@ -424,36 +399,36 @@ Authorization: Bearer <your_access_token>
     {
         "message": "نقش توسعه‌دهنده ارشد با موفقیت ایجاد شد",
         "role": {
-            "code": "SENIOR_DEV",
+            "code": 3001,
             "name": "توسعه‌دهنده ارشد",
             "level": 1,
-            "sub_collection_code": "DEV",
+            "sub_collection_code": 2001,
             "sub_collection_name": "توسعه نرم‌افزار",
-            "collection_code": "FANNY",
+            "collection_code": 1001,
             "collection_name": "فنی و مهندسی"
         }
     }
 
-28. جزئیات یک نقش
+27. جزئیات یک نقش
     متد: GET
-    آدرس: /api/admin/collections/FANNY/subcollections/DEV/roles/SENIOR_DEV/
+    آدرس: /api/admin/collections/1001/subcollections/2001/roles/3001/
     Headers: Authorization: Bearer <admin_token>
 
-29. ویرایش نقش
+28. ویرایش نقش
     متد: PUT
-    آدرس: /api/admin/collections/FANNY/subcollections/DEV/roles/SENIOR_DEV/update/
+    آدرس: /api/admin/collections/1001/subcollections/2001/roles/3001/update/
     Headers: Authorization: Bearer <admin_token>
     Body:
     {
-        "code": "PRO_DEV",
+        "code": 3001,
         "name": "توسعه‌دهنده حرفه‌ای",
         "level": 1,
         "description": "توسعه‌دهنده حرفه‌ای"
     }
 
-30. حذف نقش
+29. حذف نقش
     متد: DELETE
-    آدرس: /api/admin/collections/FANNY/subcollections/DEV/roles/PRO_DEV/delete/
+    آدرس: /api/admin/collections/1001/subcollections/2001/roles/3001/delete/
     Headers: Authorization: Bearer <admin_token>
 
 ================================================================================
@@ -461,14 +436,14 @@ Authorization: Bearer <your_access_token>
 مدیریت سهمیه زیرمجموعه - ساختار سلسله‌مراتبی:
 --------------------------------------------------------------------------------
 
-31. لیست سهمیه‌های یک زیرمجموعه
+30. لیست سهمیه‌های یک زیرمجموعه
     متد: GET
-    آدرس: /api/admin/collections/FANNY/subcollections/DEV/quotas/
+    آدرس: /api/admin/collections/1001/subcollections/2001/quotas/
     Headers: Authorization: Bearer <admin_token>
 
-32. تنظیم سهمیه برای زیرمجموعه
+31. تنظیم سهمیه برای زیرمجموعه
     متد: POST
-    آدرس: /api/admin/collections/FANNY/subcollections/DEV/quotas/set/
+    آدرس: /api/admin/collections/1001/subcollections/2001/quotas/set/
     Headers: Authorization: Bearer <admin_token>
     Body:
     {
@@ -482,17 +457,16 @@ Authorization: Bearer <your_access_token>
 اختصاص کاربر به زیرمجموعه:
 --------------------------------------------------------------------------------
 
-33. اختصاص کاربر به زیرمجموعه (تایید نهایی)
+32. اختصاص کاربر به زیرمجموعه (تایید نهایی)
     متد: POST
     آدرس: /api/admin/subcollections/assign-user/
     Headers: Authorization: Bearer <admin_token>
     Body:
     {
         "user_id": 2,
-        "collection_code": "FANNY",
-        "sub_collection_code": "DEV",
-        "role_code": "SENIOR_DEV",
-        "access_level": 3
+        "collection_code": 1001,
+        "sub_collection_code": 2001,
+        "role_code": 3001
     }
     
     Response:
@@ -501,17 +475,47 @@ Authorization: Bearer <your_access_token>
         "user": {
             "id": 2,
             "username": "rezamohammadi",
-            "collection_code": "FANNY",
+            "collection_code": 1001,
             "collection_name": "فنی و مهندسی",
-            "sub_collection_code": "DEV",
+            "sub_collection_code": 2001,
             "sub_collection_name": "توسعه نرم‌افزار",
-            "role_code": "SENIOR_DEV",
+            "role_code": 3001,
             "role_name": "توسعه‌دهنده ارشد",
-            "access_level": 3,
-            "access_level_display": "سطح 3 - پیشرفته",
             "is_active": true
         },
         "quotas": [...]
+    }
+
+================================================================================
+
+سرویس‌های اینستاگرام (با مصرف خودکار سهمیه):
+--------------------------------------------------------------------------------
+
+33. دریافت کامنت‌های اینستاگرام
+    متد: POST
+    آدرس: /api/instagram/comments/
+    Headers: Authorization: Bearer <token>
+    Body:
+    {
+        "post_id": "123456789",
+        "count": 5
+    }
+    
+    Response:
+    {
+        "message": "کامنت‌ها با موفقیت دریافت شدند",
+        "post_id": "123456789",
+        "comments": [],
+        "quota": {
+            "success": true,
+            "service": "instagram",
+            "action": "read_comments",
+            "count_used": 5,
+            "total_quota": 100,
+            "used_quota": 5,
+            "remaining": 95,
+            "usage_percentage": 5
+        }
     }
 
 ================================================================================
@@ -526,33 +530,33 @@ Authorization: Bearer <your_access_token>
 4 | PUT | /api/users/me/ | ویرایش پروفایل خود
 5 | POST | /api/change-password/ | تغییر رمز توسط کاربر
 6 | GET | /api/my-quotas/ | مشاهده سهمیه‌های خود
-7 | POST | /api/use-quota/ | مصرف سهمیه
-8 | GET | /api/admin/users/ | لیست همه کاربران
-9 | GET | /api/admin/users/pending/ | کاربران در انتظار تایید
-10 | POST | /api/admin/users/approve-with-role/ | تایید کاربر با نقش
-11 | POST | /api/admin/users/reject/ | رد درخواست کاربر
-12 | POST | /api/admin/users/change-password/ | تغییر رمز توسط ادمین
-13 | GET | /api/admin/users/role/ | مشاهده نقش کاربر
-14 | POST | /api/admin/users/assign-role/ | تغییر نقش کاربر
-15 | POST | /api/admin/users/reset-quota/ | بازنشانی سهمیه کاربر
-16 | GET | /api/admin/collections/ | لیست مجموعه‌ها
-17 | POST | /api/admin/collections/create/ | ایجاد مجموعه
-18 | GET | /api/admin/collections/{code}/ | جزئیات مجموعه
-19 | PUT | /api/admin/collections/{code}/update/ | ویرایش مجموعه
-20 | DELETE | /api/admin/collections/{code}/delete/ | حذف مجموعه
-21 | GET | /api/admin/collections/{code}/subcollections/ | لیست زیرمجموعه‌ها
-22 | POST | /api/admin/collections/{code}/subcollections/create/ | ایجاد زیرمجموعه
-23 | GET | /api/admin/collections/{code}/subcollections/{sub}/ | جزئیات زیرمجموعه
-24 | PUT | /api/admin/collections/{code}/subcollections/{sub}/update/ | ویرایش زیرمجموعه
-25 | DELETE | /api/admin/collections/{code}/subcollections/{sub}/delete/ | حذف زیرمجموعه
-26 | GET | /api/admin/collections/{code}/subcollections/{sub}/roles/ | لیست نقش‌ها
-27 | POST | /api/admin/collections/{code}/subcollections/{sub}/roles/create/ | ایجاد نقش
-28 | GET | /api/admin/collections/{code}/subcollections/{sub}/roles/{role}/ | جزئیات نقش
-29 | PUT | /api/admin/collections/{code}/subcollections/{sub}/roles/{role}/update/ | ویرایش نقش
-30 | DELETE | /api/admin/collections/{code}/subcollections/{sub}/roles/{role}/delete/ | حذف نقش
-31 | GET | /api/admin/collections/{code}/subcollections/{sub}/quotas/ | لیست سهمیه‌ها
-32 | POST | /api/admin/collections/{code}/subcollections/{sub}/quotas/set/ | تنظیم سهمیه
-33 | POST | /api/admin/subcollections/assign-user/ | اختصاص کاربر
+7 | GET | /api/admin/users/ | لیست همه کاربران
+8 | GET | /api/admin/users/pending/ | کاربران در انتظار تایید
+9 | POST | /api/admin/users/approve-with-role/ | تایید کاربر با نقش
+10 | POST | /api/admin/users/reject/ | رد درخواست کاربر
+11 | POST | /api/admin/users/change-password/ | تغییر رمز توسط ادمین
+12 | GET | /api/admin/users/role/ | مشاهده نقش کاربر
+13 | POST | /api/admin/users/assign-role/ | تغییر نقش کاربر
+14 | POST | /api/admin/users/reset-quota/ | بازنشانی سهمیه کاربر
+15 | GET | /api/admin/collections/ | لیست مجموعه‌ها
+16 | POST | /api/admin/collections/create/ | ایجاد مجموعه
+17 | GET | /api/admin/collections/{code}/ | جزئیات مجموعه
+18 | PUT | /api/admin/collections/{code}/update/ | ویرایش مجموعه
+19 | DELETE | /api/admin/collections/{code}/delete/ | حذف مجموعه
+20 | GET | /api/admin/collections/{code}/subcollections/ | لیست زیرمجموعه‌ها
+21 | POST | /api/admin/collections/{code}/subcollections/create/ | ایجاد زیرمجموعه
+22 | GET | /api/admin/collections/{code}/subcollections/{sub}/ | جزئیات زیرمجموعه
+23 | PUT | /api/admin/collections/{code}/subcollections/{sub}/update/ | ویرایش زیرمجموعه
+24 | DELETE | /api/admin/collections/{code}/subcollections/{sub}/delete/ | حذف زیرمجموعه
+25 | GET | /api/admin/collections/{code}/subcollections/{sub}/roles/ | لیست نقش‌ها
+26 | POST | /api/admin/collections/{code}/subcollections/{sub}/roles/create/ | ایجاد نقش
+27 | GET | /api/admin/collections/{code}/subcollections/{sub}/roles/{role}/ | جزئیات نقش
+28 | PUT | /api/admin/collections/{code}/subcollections/{sub}/roles/{role}/update/ | ویرایش نقش
+29 | DELETE | /api/admin/collections/{code}/subcollections/{sub}/roles/{role}/delete/ | حذف نقش
+30 | GET | /api/admin/collections/{code}/subcollections/{sub}/quotas/ | لیست سهمیه‌ها
+31 | POST | /api/admin/collections/{code}/subcollections/{sub}/quotas/set/ | تنظیم سهمیه
+32 | POST | /api/admin/subcollections/assign-user/ | اختصاص کاربر
+33 | POST | /api/instagram/comments/ | مصرف خودکار سهمیه (اینستاگرام)
 
 ================================================================================
                            سناریوی کامل استفاده (از صفر تا صد)
@@ -576,27 +580,27 @@ GET /api/admin/users/pending/
 مرحله 4: ایجاد مجموعه
 --------------------------------------------------------------------------------
 POST /api/admin/collections/create/
-→ ادمین مجموعه جدید ایجاد می‌کند
+→ ادمین مجموعه جدید با کد عددی ایجاد می‌کند
 
 مرحله 5: ایجاد زیرمجموعه
 --------------------------------------------------------------------------------
-POST /api/admin/collections/FANNY/subcollections/create/
-→ ادمین زیرمجموعه در آن مجموعه ایجاد می‌کند
+POST /api/admin/collections/1001/subcollections/create/
+→ ادمین زیرمجموعه با کد عددی در آن مجموعه ایجاد می‌کند
 
 مرحله 6: ایجاد نقش
 --------------------------------------------------------------------------------
-POST /api/admin/collections/FANNY/subcollections/DEV/roles/create/
-→ ادمین نقش در آن زیرمجموعه ایجاد می‌کند
+POST /api/admin/collections/1001/subcollections/2001/roles/create/
+→ ادمین نقش با کد عددی در آن زیرمجموعه ایجاد می‌کند
 
 مرحله 7: تنظیم سهمیه برای زیرمجموعه
 --------------------------------------------------------------------------------
-POST /api/admin/collections/FANNY/subcollections/DEV/quotas/set/
+POST /api/admin/collections/1001/subcollections/2001/quotas/set/
 → ادمین سهمیه (اینستاگرام و تلگرام) را برای زیرمجموعه تعریف می‌کند
 
 مرحله 8: اختصاص کاربر به زیرمجموعه (تایید نهایی)
 --------------------------------------------------------------------------------
 POST /api/admin/subcollections/assign-user/
-→ ادمین کاربر را به زیرمجموعه اختصاص می‌دهد و سطح دسترسی را تعیین می‌کند
+→ ادمین کاربر را به زیرمجموعه اختصاص می‌دهد
 → کاربر فعال می‌شود و سهمیه را از زیرمجموعه ارث‌بری می‌کند
 
 مرحله 9: ورود کاربر عادی
@@ -604,10 +608,10 @@ POST /api/admin/subcollections/assign-user/
 POST /api/login/
 → کاربر وارد می‌شود و توکن + اطلاعات دسترسی‌ها را دریافت می‌کند
 
-مرحله 10: مصرف سهمیه
+مرحله 10: مصرف خودکار سهمیه (دریافت کامنت اینستاگرام)
 --------------------------------------------------------------------------------
-POST /api/use-quota/
-→ کاربر از سهمیه خود استفاده می‌کند و مصرف آن ثبت می‌شود
+POST /api/instagram/comments/
+→ کاربر درخواست می‌دهد و سهمیه به صورت خودکار کم می‌شود
 
 ================================================================================
                            راهنمای فرانت‌اند (Frontend Guide)
@@ -643,15 +647,13 @@ headers: {
         "username": "rezamohammadi",
         "phone": "09123456789",
         "email": "reza@example.com",
-        "collection_code": "FANNY",
+        "collection_code": 1001,
         "collection_name": "فنی و مهندسی",
-        "sub_collection_code": "DEV",
+        "sub_collection_code": 2001,
         "sub_collection_name": "توسعه نرم‌افزار",
-        "role_code": "SENIOR_DEV",
+        "role_code": 3001,
         "role_name": "توسعه‌دهنده ارشد",
         "role_level": 1,
-        "access_level": 3,
-        "access_level_display": "سطح 3 - پیشرفته",
         "quotas": [...]
     }
 }
@@ -663,14 +665,6 @@ headers: {
     "reason": "دلیل خطا (در صورت وجود)"
 }
 
-نمایش سطح دسترسی در فرانت‌اند:
---------------------------------------------------------------------------------
-access_level = 1 → نمایش امکانات پایه
-access_level = 2 → نمایش امکانات معمولی
-access_level = 3 → نمایش امکانات پیشرفته
-access_level = 4 → نمایش امکانات ویژه
-access_level = 5 → نمایش کامل (ادمین مجموعه)
-
 نمایش سهمیه در فرانت‌اند:
 --------------------------------------------------------------------------------
 برای هر سهمیه:
@@ -678,6 +672,13 @@ access_level = 5 → نمایش کامل (ادمین مجموعه)
 - used_quota: مقدار مصرف شده
 - remaining: مقدار باقیمانده
 - usage_percentage: درصد مصرف شده (برای نمایش نوار پیشرفت)
+
+کدهای عددی (Codes):
+--------------------------------------------------------------------------------
+کد مجموعه، زیرمجموعه و نقش از نوع عددی هستند که توسط ادمین هنگام ایجاد وارد می‌شود:
+- مجموعه: 1001, 1002, ...
+- زیرمجموعه: 2001, 2002, ...
+- نقش: 3001, 3002, ...
 
 ================================================================================
                            عیب‌یابی مشکلات رایج
@@ -698,7 +699,7 @@ Bearer <token> ارسال شود. توکن ممکن است منقضی شده ب�
 --------------------------------------------------------------------------------
 راه حل: بررسی کنید:
 1. کد مجموعه، زیرمجموعه یا نقش وجود دارد
-2. از کدهای صحیح استفاده می‌کنید (به جای ID)
+2. از کدهای صحیح استفاده می‌کنید
 
 مشکل: خطای اعتبارسنجی در اختصاص کاربر
 --------------------------------------------------------------------------------
@@ -709,9 +710,8 @@ Bearer <token> ارسال شود. توکن ممکن است منقضی شده ب�
 
 مشکل: نمی‌توان مجموعه را حذف کرد
 --------------------------------------------------------------------------------
-راه حل: ابتدا:
-1. همه زیرمجموعه‌های آن مجموعه را حذف کنید
-2. یا کاربران آن مجموعه را به مجموعه دیگر انتقال دهید
+راه حل: با تنظیم on_delete=models.SET_NULL، با حذف مجموعه، 
+مجموعه کاربران null می‌شود و حذف انجام می‌شود.
 
 ================================================================================
                            تماس و پشتیبانی
@@ -719,7 +719,7 @@ Bearer <token> ارسال شود. توکن ممکن است منقضی شده ب�
 
 برای گزارش مشکلات یا درخواست ویژگی‌های جدید، لطفاً با تیم توسعه تماس بگیرید.
 
-توسعه داده شده توسط تیم AkbarMansourifar
-نسخه: 2.0 (New Version)
+توسعه داده شده توسط AkbarMansourifar
+نسخه: 1.0.2
 تاریخ آخرین بروزرسانی: ژوئن 2026
 ================================================================================

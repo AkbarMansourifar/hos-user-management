@@ -15,15 +15,13 @@ from .models import (
 # ============================================
 
 class CollectionSimpleSerializer(serializers.ModelSerializer):
-    """سریالایزر ساده برای مجموعه"""
     class Meta:
         model = Collection
-        fields = ('code', 'name')
+        fields = ('code', 'name')  # code الآن عددی است
 
 
 class SubCollectionSimpleSerializer(serializers.ModelSerializer):
-    """سریالایزر ساده برای زیرمجموعه"""
-    parent_collection_code = serializers.CharField(source='parent_collection.code', read_only=True)
+    parent_collection_code = serializers.IntegerField(source='parent_collection.code', read_only=True)
     parent_collection_name = serializers.CharField(source='parent_collection.name', read_only=True)
     
     class Meta:
@@ -32,17 +30,15 @@ class SubCollectionSimpleSerializer(serializers.ModelSerializer):
 
 
 class RoleSimpleSerializer(serializers.ModelSerializer):
-    """سریالایزر ساده برای نقش"""
-    sub_collection_code = serializers.CharField(source='sub_collection.code', read_only=True)
+    sub_collection_code = serializers.IntegerField(source='sub_collection.code', read_only=True)
     sub_collection_name = serializers.CharField(source='sub_collection.name', read_only=True)
-    collection_code = serializers.CharField(source='sub_collection.parent_collection.code', read_only=True)
+    collection_code = serializers.IntegerField(source='sub_collection.parent_collection.code', read_only=True)
     collection_name = serializers.CharField(source='sub_collection.parent_collection.name', read_only=True)
     
     class Meta:
         model = Role
         fields = ('code', 'name', 'level', 'sub_collection', 'sub_collection_code', 'sub_collection_name', 
                   'collection_code', 'collection_name')
-
 
 class UserSimpleSerializer(serializers.ModelSerializer):
     """سریالایزر ساده برای کاربر"""
@@ -108,7 +104,7 @@ class UserListSerializer(serializers.ModelSerializer):
     role_code = serializers.CharField(source='role.code', read_only=True)
     role_name = serializers.CharField(source='role.name', read_only=True)
     rejection_reason = serializers.CharField(read_only=True)
-    access_level_display = serializers.SerializerMethodField()
+    # حذف access_level_display
 
     class Meta:
         model = User
@@ -118,8 +114,8 @@ class UserListSerializer(serializers.ModelSerializer):
             'date_joined', 'status',
             'collection', 'collection_code', 'collection_name',
             'sub_collection', 'sub_collection_code', 'sub_collection_name',
-            'role', 'role_code', 'role_name',
-            'access_level', 'access_level_display'
+            'role', 'role_code', 'role_name'
+            # 'access_level', 'access_level_display' حذف شد
         )
 
     def get_status(self, obj):
@@ -132,10 +128,7 @@ class UserListSerializer(serializers.ModelSerializer):
         else:
             return "نامشخص"
     
-    def get_access_level_display(self, obj):
-        return dict(User.ACCESS_LEVEL_CHOICES).get(obj.access_level, "نامشخص")
-
-
+    # حذف متد get_access_level_display
 class PendingUserSerializer(serializers.ModelSerializer):
     """
     سریالایزر برای نمایش کاربران در انتظار تایید
@@ -153,7 +146,6 @@ class UserApproveWithRoleSerializer(serializers.Serializer):
     collection_code = serializers.CharField()  # تغییر: استفاده از code به جای id
     sub_collection_id = serializers.IntegerField()
     role_id = serializers.IntegerField()
-    access_level = serializers.IntegerField(min_value=1, max_value=5, default=1)
     is_approved = serializers.BooleanField(default=True)
     
     def validate_user_id(self, value):
@@ -251,7 +243,6 @@ class AssignRoleSerializer(serializers.Serializer):
     collection_code = serializers.CharField(required=False, allow_null=True, allow_blank=True)
     sub_collection_id = serializers.IntegerField(required=False, allow_null=True)
     role_id = serializers.IntegerField(required=False, allow_null=True)
-    access_level = serializers.IntegerField(min_value=1, max_value=5, required=False)
     
     def validate_user_id(self, value):
         try:
@@ -354,7 +345,7 @@ class UserPermissionsSerializer(serializers.ModelSerializer):
     role_code = serializers.CharField(source='role.code', read_only=True)
     role_name = serializers.CharField(source='role.name', read_only=True)
     role_level = serializers.IntegerField(source='role.level', read_only=True)
-    access_level_display = serializers.SerializerMethodField()
+    # حذف access_level_display
     quotas = serializers.SerializerMethodField()
     
     class Meta:
@@ -364,12 +355,11 @@ class UserPermissionsSerializer(serializers.ModelSerializer):
             'collection_code', 'collection_name',
             'sub_collection_code', 'sub_collection_name',
             'role_code', 'role_name', 'role_level',
-            'access_level', 'access_level_display',
+            # 'access_level', 'access_level_display' حذف شد
             'quotas'
         )
     
-    def get_access_level_display(self, obj):
-        return dict(User.ACCESS_LEVEL_CHOICES).get(obj.access_level, "نامشخص")
+    # حذف متد get_access_level_display
     
     def get_quotas(self, obj):
         usages = UserQuotaUsage.objects.filter(user=obj).select_related('sub_collection_quota')
@@ -387,8 +377,6 @@ class UserPermissionsSerializer(serializers.ModelSerializer):
             }
             for usage in usages
         ]
-
-
 # ============================================
 # سریالایزرهای تغییر رمز عبور
 # ============================================
@@ -668,8 +656,9 @@ class SubCollectionCreateUpdateSerializer(serializers.ModelSerializer):
         return data
     
     def validate_code(self, value):
-        if len(value) < 2:
-            raise serializers.ValidationError("کد زیرمجموعه باید حداقل ۲ کاراکتر باشد")
+        # چون code از نوع IntegerField است
+        if value < 1 or value > 999999:
+            raise serializers.ValidationError("کد زیرمجموعه باید بین 1 تا 999999 باشد")
         return value
     
     def validate_name(self, value):
@@ -678,14 +667,16 @@ class SubCollectionCreateUpdateSerializer(serializers.ModelSerializer):
         return value
     
     def create(self, validated_data):
-        validated_data.pop('parent_collection_code')
+        # حذف parent_collection_code از validated_data
+        validated_data.pop('parent_collection_code', None)
+        # اضافه کردن parent_collection به validated_data
         validated_data['parent_collection'] = self.parent_collection
         return super().create(validated_data)
     
     def update(self, instance, validated_data):
+        # حذف parent_collection_code از validated_data
         validated_data.pop('parent_collection_code', None)
         return super().update(instance, validated_data)
-
 
 class SubCollectionDetailSerializer(serializers.ModelSerializer):
     """
@@ -835,8 +826,9 @@ class RoleCreateUpdateSerializer(serializers.ModelSerializer):
         return data
     
     def validate_code(self, value):
-        if len(value) < 2:
-            raise serializers.ValidationError("کد نقش باید حداقل ۲ کاراکتر باشد")
+        # چون code از نوع IntegerField است
+        if value < 1 or value > 999999:
+            raise serializers.ValidationError("کد نقش باید بین 1 تا 999999 باشد")
         return value
     
     def validate_name(self, value):
@@ -850,16 +842,17 @@ class RoleCreateUpdateSerializer(serializers.ModelSerializer):
         return value
     
     def create(self, validated_data):
-        validated_data.pop('collection_code')
-        validated_data.pop('sub_collection_code')
+        # حذف فیلدهای اضافی
+        validated_data.pop('collection_code', None)
+        validated_data.pop('sub_collection_code', None)
         validated_data['sub_collection'] = self.sub_collection_obj
         return super().create(validated_data)
     
     def update(self, instance, validated_data):
+        # حذف فیلدهای اضافی
         validated_data.pop('collection_code', None)
         validated_data.pop('sub_collection_code', None)
         return super().update(instance, validated_data)
-
 
 class RoleDetailSerializer(serializers.ModelSerializer):
     """
@@ -880,3 +873,17 @@ class RoleDetailSerializer(serializers.ModelSerializer):
     
     def get_users_count(self, obj):
         return obj.users.count()
+    
+
+class UserProfileUpdateSerializer(serializers.ModelSerializer):
+    """
+    سریالایزر برای ویرایش پروفایل کاربر (فقط فیلدهای مجاز)
+    """
+    class Meta:
+        model = User
+        fields = ('email', 'first_name', 'last_name')  # فقط فیلدهایی که می‌خواهی کاربر ویرایش کند
+        extra_kwargs = {
+            'email': {'required': False},
+            'first_name': {'required': False},
+            'last_name': {'required': False},
+        }
